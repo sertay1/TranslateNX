@@ -1,4 +1,4 @@
-<h1 align="center">TranslateNX V2.0.0</h1>
+<h1 align="center">TranslateNX</h1>
 
 <div align="center">
   <img src="assets/logo.png" alt="TranslateNX Logo" width="200">
