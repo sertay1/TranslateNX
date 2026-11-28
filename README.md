@@ -49,7 +49,7 @@ Make sure your Switch meets these minimum versions and memory setting before ins
 
 1. Open the Ultrahand menu.
 2. Press `+` to open settings, then go to **System**.
-3. Set **Overlay Memory** to **10 MB** and reboot your console.
+3. Set **Overlay Memory** to **10 MB**.
 
 ### 💾 Step 2: Installation
 
@@ -154,7 +154,7 @@ Cihazın çökmesini (crash) önlemek için kurulumdan önce aşağıdaki minimu
 
 1. Ultrahand menüsünü açın.
 2. `+` tuşuna basarak ayarlara, ardından **System** bölümüne girin.
-3. **Overlay Memory** değerini **10 MB** yapıp konsolu yeniden başlatın.
+3. **Overlay Memory** değerini **10 MB** yapın.
 
 ### 💾 2. Aşama: Kurulum
 
