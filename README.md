@@ -121,8 +121,9 @@ You can enter your API keys using either of these methods:
 
 ## 🔗 Contact and Support
 
-* **All Links & Support:** [linktr.ee/sertay](https://linktr.ee/sertay)
-* **Instagram:** `@cilsertay` · **YouTube:** `@SertAy` · **TikTok:** `@sertayintardis` · **Discord:** `sertay`
+| Links | QR Code |
+| :--- | :--- |
+| **All Links:** [My Linktree](https://linktr.ee/yamanx) | <a href="https://linktr.ee/yamanx"><img src="assets/qr_SertAyTumLinkler.png" width="120"/></a> |
 
 ---
 
@@ -226,8 +227,9 @@ Aldığınız API anahtarlarını uygulamaya tanıtmak için iki yöntemden biri
 
 ## 🔗 İletişim ve Destek
 
-* **Tüm Bağlantılar & Destek:** [linktr.ee/sertay](https://linktr.ee/sertay)
-* **Instagram:** `@cilsertay` · **YouTube:** `@SertAy` · **TikTok:** `@sertayintardis` · **Discord:** `sertay`
+| Linkler | QR Kod |
+| :--- | :--- |
+| **Tüm Linklerim:** [My Linktree](https://linktr.ee/yamanx) | <a href="https://linktr.ee/yamanx"><img src="assets/qr_SertAyTumLinkler.png" width="120"/></a> |
 
 ---
 
