@@ -39,13 +39,14 @@ include $(DEVKITPRO)/libnx/switch_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	TranslateNX
 BUILD		:=	build
-SOURCES		:=	source
+SOURCES		:=	source ../overlay/lib/libultrahand/common
 DATA		:=	data
-INCLUDES	:=	include
+INCLUDES	:=	include ../overlay/include ../overlay/lib/libultrahand/common
 ROMFS		:=	
 
 APP_TITLE   := TranslateNX
 APP_AUTHOR  := SertAy
+APP_VERSION := 2.0.0
 
 #---------------------------------------------------------------------------------
 # options for code generation
@@ -57,13 +58,13 @@ CFLAGS	:=	`$(PREFIX)pkg-config --cflags sdl2 SDL2_mixer SDL2_image` -Wall -O2 -f
 
 CFLAGS	+=	$(INCLUDE) -D__SWITCH__ -DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS
 
-CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions
+CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=c++17
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
 LIBS	:=	`$(PREFIX)pkg-config --libs sdl2 SDL2_ttf` \
-			-lnx
+			-lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lminizip -lz -lnx
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
@@ -157,7 +158,7 @@ all: $(BUILD)
 
 $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+	@$(MAKE) --no-print-directory -C $(BUILD) -f ../Makefile
 
 #---------------------------------------------------------------------------------
 clean:

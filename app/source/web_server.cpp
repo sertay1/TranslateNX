@@ -1,0 +1,328 @@
+#include "web_server.hpp"
+#include "config.hpp"
+#include <thread>
+#include <atomic>
+#include <string>
+#include <vector>
+#include <map>
+#include <sys/socket.h>
+#include <sys/select.h>
+#include <sys/time.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <cstring>
+#include <cstdlib>
+#include <sstream>
+#include <switch.h>
+
+static std::atomic<bool> g_serverRunning{false};
+static std::atomic<bool> g_configDirty{false};
+static std::atomic<int> g_serverSocket{-1};
+static std::thread g_serverThread;
+
+static bool isValidWebValue(const std::string& k, const std::string& v) {
+    if (k == "ocr_api")       return v == "vision" || v == "ocrspace";
+    if (k == "translate_api") return v == "deepl" || v == "googlecloud" || v == "mymemory";
+    if (k == "translate_mode") return v == "fullscreen" || v == "region" || v == "classic";
+    if (k == "quick_hotkey") {
+        return v == "l3_r3" || v == "l_r_y" || v == "zl_zr_y" || v == "l_r_minus" ||
+               v == "zl_dup" || v == "l_r" || v == "l_zr" || v == "zl_zr" ||
+               (v.rfind("custom:", 0) == 0 && v.size() > 7 && v.size() < 48);
+    }
+    return v.size() <= 256;
+}
+
+static void sendAll(int sock, const std::string& data) {
+    const char* ptr = data.c_str();
+    size_t remaining = data.length();
+    while (remaining > 0) {
+        ssize_t sent = send(sock, ptr, remaining, 0);
+        if (sent <= 0) break;
+        ptr += sent;
+        remaining -= static_cast<size_t>(sent);
+    }
+}
+
+std::string WebServer::GetLocalIP() {
+    u32 ip = 0;
+    nifmGetCurrentIpAddress(&ip);
+    if (ip == 0) return "127.0.0.1";
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d.%d.%d.%d", ip & 0xFF, (ip >> 8) & 0xFF, (ip >> 16) & 0xFF, (ip >> 24) & 0xFF);
+    return std::string(buf);
+}
+
+static std::string urlDecode(const std::string& str) {
+    std::string ret;
+    ret.reserve(str.size());
+    for (size_t i = 0; i < str.length(); i++) {
+        if (str[i] == '%' && i + 2 < str.length()) {
+            int ii = 0;
+            if (sscanf(str.substr(i + 1, 2).c_str(), "%x", &ii) == 1) {
+                ret += static_cast<char>(ii);
+                i += 2;
+            } else {
+                ret += '%';
+            }
+        } else if (str[i] == '+') {
+            ret += ' ';
+        } else {
+            ret += str[i];
+        }
+    }
+    return ret;
+}
+
+static std::map<std::string, std::string> parseFormData(const std::string& body) {
+    std::map<std::string, std::string> data;
+    std::stringstream ss(body);
+    std::string pair;
+    while (std::getline(ss, pair, '&')) {
+        size_t pos = pair.find('=');
+        if (pos != std::string::npos) {
+            std::string key = pair.substr(0, pos);
+            std::string val = urlDecode(pair.substr(pos + 1));
+            data[key] = val;
+        }
+    }
+    return data;
+}
+
+static std::string htmlEscape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else if (c == '"') out += "&quot;";
+        else if (c == '\'') out += "&#39;";
+        else out += c;
+    }
+    return out;
+}
+
+static std::string opt(const std::string& val, const std::string& label, const std::string& cur) {
+    std::string s = "<option value='" + htmlEscape(val) + "'";
+    if (val == cur) s += " selected";
+    s += ">" + htmlEscape(label) + "</option>";
+    return s;
+}
+
+static std::string generateHtml(const AppConfig& cfg) {
+    const bool isTr = (cfg.uiLang == "TR");
+    std::stringstream ss;
+    ss << "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n";
+    ss << "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
+    ss << "<title>TranslateNX V2.0.0</title><style>";
+    ss << "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#070b14;color:#f1f5f9;margin:0;padding:18px;display:flex;justify-content:center;}";
+    ss << ".card{background:#0e1525;border:1px solid #1e3a5f;border-top:3px solid #22d3ee;border-radius:14px;padding:24px;max-width:520px;width:100%;box-shadow:0 16px 36px rgba(0,0,0,.6);}";
+    ss << ".hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:14px;margin-bottom:18px;}";
+    ss << ".title{font-size:22px;font-weight:700;color:#f8fafc;}.ver{display:inline-block;font-size:11px;color:#22d3ee;background:#083344;border:1px solid #06b6d4;padding:2px 8px;border-radius:999px;margin-left:8px;font-weight:700;vertical-align:middle;}";
+    ss << ".by{font-size:13px;color:#94a3b8;}.by .s{color:#22d3ee;font-weight:700;}.by .a{color:#facc15;font-weight:700;}";
+    ss << ".sec{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#38bdf8;margin:18px 0 10px;font-weight:700;}";
+    ss << ".fg{margin-bottom:14px;}label{display:block;margin-bottom:6px;color:#cbd5e1;font-size:13px;font-weight:600;}";
+    ss << "input,select{width:100%;box-sizing:border-box;padding:11px 13px;background:#070b14;color:#f8fafc;border:1px solid #334155;border-radius:8px;font-size:14px;outline:none;}";
+    ss << "input:focus,select:focus{border-color:#22d3ee;}";
+    ss << ".grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}";
+    ss << "button{width:100%;padding:13px;margin-top:16px;background:linear-gradient(90deg,#06b6d4,#0284c7);color:#fff;border:none;border-radius:9px;font-size:15px;font-weight:700;cursor:pointer;}";
+    ss << ".ft{text-align:center;margin-top:16px;font-size:12px;color:#64748b;}";
+    ss << "</style></head><body><div class='card'>";
+    ss << "<div class='hdr'><div><span class='title'>TranslateNX</span><span class='ver'>V2.0.0</span></div>";
+    ss << "<div class='by'>by <span class='s'>Sert</span><span class='a'>Ay</span></div></div>";
+    ss << "<form action='/update' method='POST'>";
+
+    ss << "<div class='sec'>" << (isTr ? "API Anahtarları" : "API Keys") << "</div>";
+    ss << "<div class='fg'><label>Google Cloud Vision API Key</label>";
+    ss << "<input type='text' name='vision_api_key' placeholder='AIza...' value='" << htmlEscape(cfg.visionApiKey) << "'></div>";
+    ss << "<div class='fg'><label>OCR.Space API Key</label>";
+    ss << "<input type='text' name='ocr_api_key' placeholder='K8...' value='" << htmlEscape(cfg.ocrApiKey) << "'></div>";
+    ss << "<div class='fg'><label>DeepL API Key</label>";
+    ss << "<input type='text' name='deepl_api_key' placeholder='...:fx' value='" << htmlEscape(cfg.deeplApiKey) << "'></div>";
+    ss << "<div class='fg'><label>Google Cloud Translate API Key</label>";
+    ss << "<input type='text' name='google_trans_api_key' placeholder='AIza...' value='" << htmlEscape(cfg.googleTransApiKey) << "'></div>";
+
+    ss << "<div class='sec'>" << (isTr ? "Hızlı Ayarlar" : "Quick Settings") << "</div>";
+    ss << "<div class='grid'>";
+    ss << "<div class='fg'><label>OCR API</label><select name='ocr_api'>";
+    ss << opt("vision", "Google Vision", cfg.ocrApi);
+    ss << opt("ocrspace", "OCR.Space", cfg.ocrApi);
+    ss << "</select></div>";
+
+    ss << "<div class='fg'><label>" << (isTr ? "Çeviri API" : "Translate API") << "</label><select name='translate_api'>";
+    ss << opt("deepl", "DeepL", cfg.translateApi);
+    ss << opt("googlecloud", "Google Cloud", cfg.translateApi);
+    ss << opt("mymemory", "MyMemory", cfg.translateApi);
+    ss << "</select></div>";
+
+    ss << "<div class='fg'><label>" << (isTr ? "Çeviri Modu" : "Mode") << "</label><select name='translate_mode'>";
+    ss << opt("fullscreen", isTr ? "Tam Ekran" : "Full Screen", cfg.translateMode);
+    ss << opt("region", isTr ? "Seçili Alan" : "Selected Area", cfg.translateMode);
+    ss << opt("classic", isTr ? "Klasik Liste" : "Classic List", cfg.translateMode);
+    ss << "</select></div>";
+
+    ss << "<div class='fg'><label>" << (isTr ? "Kısayol" : "Hotkey") << "</label><select name='quick_hotkey'>";
+    if (cfg.quickHotkey.rfind("custom:", 0) == 0) {
+        ss << opt(cfg.quickHotkey, (isTr ? "Özel: " : "Custom: ") + cfg.quickHotkey.substr(7), cfg.quickHotkey);
+    }
+    ss << opt("l3_r3", "L3 + R3", cfg.quickHotkey);
+    ss << opt("l_r_y", "L + R + Y", cfg.quickHotkey);
+    ss << opt("zl_zr_y", "ZL + ZR + Y", cfg.quickHotkey);
+    ss << opt("l_r_minus", "L + R + [-]", cfg.quickHotkey);
+    ss << opt("zl_dup", isTr ? "ZL + Yukarı" : "ZL + Up", cfg.quickHotkey);
+    ss << opt("l_r", "L + R", cfg.quickHotkey);
+    ss << opt("l_zr", "L + ZR", cfg.quickHotkey);
+    ss << opt("zl_zr", "ZL + ZR", cfg.quickHotkey);
+    ss << "</select></div></div>";
+
+    ss << "<button type='submit'>" << (isTr ? "Değişiklikleri Kaydet" : "Save Changes") << "</button>";
+    ss << "</form><div class='ft'>"
+       << (isTr ? "Ayarlar Switch'te anında kaydedilir (config/translate/config.ini)"
+                : "Changes apply immediately on Switch (config/translate/config.ini)")
+       << "</div></div></body></html>";
+    return ss.str();
+}
+
+static bool isAllowedWebKey(const std::string& k) {
+    return k == "ocr_api_key" || k == "vision_api_key" || k == "deepl_api_key" ||
+           k == "google_trans_api_key" || k == "ocr_api" || k == "translate_api" ||
+           k == "translate_mode" || k == "quick_hotkey";
+}
+
+static void ServerThreadMain() {
+    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (server_fd < 0) return;
+
+    int optVal = 1;
+    setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &optVal, sizeof(optVal));
+
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = INADDR_ANY;
+    address.sin_port = htons(8080);
+
+    if (bind(server_fd, (struct sockaddr*)&address, sizeof(address)) < 0) {
+        close(server_fd);
+        return;
+    }
+
+    if (listen(server_fd, 5) < 0) {
+        close(server_fd);
+        return;
+    }
+
+    g_serverSocket = server_fd;
+
+    while (g_serverRunning) {
+        fd_set readfds;
+        FD_ZERO(&readfds);
+        FD_SET(server_fd, &readfds);
+
+        struct timeval timeout;
+        timeout.tv_sec = 0;
+        timeout.tv_usec = 50000;
+
+        int activity = select(server_fd + 1, &readfds, NULL, NULL, &timeout);
+        if (activity > 0 && FD_ISSET(server_fd, &readfds)) {
+            int new_socket = accept(server_fd, NULL, NULL);
+            if (new_socket >= 0) {
+                struct timeval recv_tv;
+                recv_tv.tv_sec = 2;
+                recv_tv.tv_usec = 0;
+                setsockopt(new_socket, SOL_SOCKET, SO_RCVTIMEO, &recv_tv, sizeof(recv_tv));
+
+                std::string req;
+                char buf[2048];
+                size_t contentLen = 0;
+                size_t headerEnd = std::string::npos;
+                while (req.size() < 12288) {
+                    ssize_t r = recv(new_socket, buf, sizeof(buf), 0);
+                    if (r <= 0) break;
+                    req.append(buf, static_cast<size_t>(r));
+                    if (headerEnd == std::string::npos) {
+                        headerEnd = req.find("\r\n\r\n");
+                        if (headerEnd != std::string::npos) {
+                            std::string hdrLow = req.substr(0, headerEnd);
+                            for (char& ch : hdrLow) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+                            size_t clPos = hdrLow.find("content-length:");
+                            if (clPos != std::string::npos) {
+                                contentLen = static_cast<size_t>(std::strtoul(hdrLow.c_str() + clPos + 15, nullptr, 10));
+                            }
+                            if (req.find("GET ") == 0) break;
+                        }
+                    }
+                    if (headerEnd != std::string::npos && req.size() >= headerEnd + 4 + contentLen) {
+                        break;
+                    }
+                }
+
+                std::string firstLine = req.substr(0, req.find("\r\n"));
+
+                if (firstLine.rfind("GET / ", 0) == 0 || firstLine.rfind("GET /?", 0) == 0 || firstLine.rfind("GET /index", 0) == 0) {
+                    AppConfig cfg;
+                    LoadConfig(cfg);
+                    sendAll(new_socket, generateHtml(cfg));
+                } else if (firstLine.rfind("POST /update", 0) == 0) {
+                    std::map<std::string, std::string> formData;
+                    if (headerEnd != std::string::npos) {
+                        formData = parseFormData(req.substr(headerEnd + 4));
+                    }
+                    std::vector<std::pair<std::string, std::string>> batch;
+                    for (const auto& pair : formData) {
+                        if (isAllowedWebKey(pair.first) && isValidWebValue(pair.first, pair.second)) {
+                            batch.emplace_back(pair.first, pair.second);
+                        }
+                    }
+                    if (!batch.empty()) {
+                        UpdateConfigKeys(batch);
+                        g_configDirty.store(true, std::memory_order_release);
+                    }
+                    AppConfig cfg;
+                    LoadConfig(cfg);
+                    const bool isTr = (cfg.uiLang == "TR");
+                    std::string res = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
+                        "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                        "<style>body{font-family:-apple-system,sans-serif;background:#070b14;color:#f1f5f9;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;text-align:center;}"
+                        ".box{background:#0e1525;border:1px solid #1e3a5f;border-top:3px solid #4ade80;border-radius:14px;padding:28px 34px;}"
+                        "h2{color:#4ade80;margin:0 0 14px;}a{display:inline-block;margin-top:14px;padding:11px 24px;background:#06b6d4;color:#fff;text-decoration:none;border-radius:8px;font-weight:700;}</style>"
+                        "</head><body><div class='box'><h2>" +
+                        std::string(isTr ? "Ayarlar Kaydedildi!" : "Settings Saved!") +
+                        "</h2><p>" +
+                        std::string(isTr ? "Overlay'de hemen geçerli olacaktır." : "Active immediately in the overlay.") +
+                        "</p><a href='/'>" +
+                        std::string(isTr ? "Geri Dön" : "Go Back") +
+                        "</a></div></body></html>";
+                    sendAll(new_socket, res);
+                }
+                close(new_socket);
+            }
+        }
+    }
+
+    close(server_fd);
+    g_serverSocket = -1;
+}
+
+void WebServer::Start() {
+    if (g_serverRunning) return;
+    g_serverRunning = true;
+    g_serverThread = std::thread(ServerThreadMain);
+}
+
+void WebServer::Stop() {
+    if (!g_serverRunning) return;
+    g_serverRunning = false;
+    if (g_serverThread.joinable()) {
+        g_serverThread.join();
+    }
+}
+
+bool WebServer::IsRunning() {
+    return g_serverRunning;
+}
+
+bool WebServer::ConsumeConfigDirty() {
+    return g_configDirty.exchange(false, std::memory_order_acq_rel);
+}
