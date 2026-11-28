@@ -107,8 +107,7 @@ Built right into TranslateNX with no API key required. Simply select it in Setti
 
 You can enter your API keys using either of these methods:
 
-* **Method 1 (Via Switch / Wi-Fi QR — Easiest):** Open **TranslateNX** from Hbmenu, select **Wi-Fi / QR Dashboard**, and scan the QR code from your phone or PC on the same Wi-Fi to paste your keys effortlessly — or enter them directly on Switch using the touchscreen / on-screen keyboard. You can also press `X` to live-test your keys and check remaining quotas right away.
-* **Method 2 (Via PC):** Connect your Switch to your PC, edit `SD:/config/translate/config.ini`, paste your API keys next to the respective fields, and save. The overlay detects changes live without rebooting UltraHand.
+* **Wi-Fi QR:** Open **TranslateNX** from Hbmenu, select **Wi-Fi / QR Dashboard**, and scan the QR code from your phone or PC on the same Wi-Fi to paste your keys effortlessly — or enter them directly on Switch using the touchscreen / on-screen keyboard. You can also press `X` to live-test your keys and check remaining quotas right away.
 
 ### 🎮 Step 5: How to Use
 
@@ -212,8 +211,8 @@ TranslateNX içinde hazır kurulu gelir, API anahtarı almanıza gerek yoktur. A
 
 Aldığınız API anahtarlarını uygulamaya tanıtmak için iki yöntemden birini kullanabilirsiniz:
 
-* **Yöntem 1 (Switch / Wi-Fi QR ile — En Pratik):** Hbmenu üzerinden **TranslateNX** uygulamasını açın, **Telefon / PC'den Wi-Fi ile Düzenle (QR)** panelinden QR kodu okutup aynı Wi-Fi'daki telefon veya bilgisayarınızdan anahtarları kolayca yapıştırın (isterseniz Switch dokunmatik/ekran klavyesiyle de yazabilirsiniz). Aynı ekranda `X` tuşuyla anahtarların çalışıp çalışmadığını ve kalan kotaları anında test edebilirsiniz.
-* **Yöntem 2 (Bilgisayar Üzerinden):** Switch'inizi bilgisayarınıza bağlayın, `SD:/config/translate/config.ini` dosyasını açıp API anahtarlarını ilgili satırlara yapıştırın ve kaydedin. Overlay yeni anahtarları UltraHand'i yeniden başlatmadan otomatik algılar.
+* **Wi-Fi QR:** Hbmenu üzerinden **TranslateNX** uygulamasını açın, **Telefon / PC'den Wi-Fi ile Düzenle (QR)** panelinden QR kodu okutup aynı Wi-Fi'daki telefon veya bilgisayarınızdan anahtarları kolayca yapıştırın (isterseniz Switch dokunmatik/ekran klavyesiyle de yazabilirsiniz). Aynı ekranda `X` tuşuyla anahtarların çalışıp çalışmadığını ve kalan kotaları anında test edebilirsiniz.
+
 
 ### 🎮 5. Aşama: Uygulamanın Kullanımı
 
