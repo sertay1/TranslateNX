@@ -12,8 +12,8 @@ include $(DEVKITPRO)/libnx/switch_rules
 #---------------------------------------------------------------------------------
 
 APP_TITLE			:=		TranslateNX
-APP_AUTHOR          :=      switch-translate
-APP_VERSION 	    := 		1.0.0
+APP_AUTHOR          :=      SertAy
+APP_VERSION 	    := 		2.0.0
 
 TARGET		:=	translatenx
 BUILD		:=	build
@@ -41,7 +41,7 @@ CXXFLAGS	:= $(CFLAGS) -fno-exceptions -std=c++20
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS     := -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lnx
+LIBS     := -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -ljpeg -lminizip -lz -lnx
 
 #---------------------------------------------------------------------------------
 LIBDIRS	:= $(PORTLIBS) $(LIBNX)
@@ -114,7 +114,7 @@ all: $(BUILD)
 
 $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+	@$(MAKE) --no-print-directory -C $(BUILD) -f ../Makefile
 
 clean:
 	@rm -fr $(BUILD) $(TARGET).ovl $(TARGET).nro $(TARGET).nacp $(TARGET).elf
@@ -128,6 +128,7 @@ all	:	 $(OUTPUT).ovl
 
 $(OUTPUT).ovl		:	$(OUTPUT).elf $(OUTPUT).nacp 
 	@elf2nro $< $@ $(NROFLAGS)
+	@printf 'ULTR' >> $@
 	@echo "built ... $(notdir $(OUTPUT).ovl)"
 
 $(OUTPUT).elf	:	$(OFILES)

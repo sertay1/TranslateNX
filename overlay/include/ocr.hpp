@@ -1,26 +1,31 @@
 #pragma once
+#include "screenshot.hpp"
 #include <string>
 #include <vector>
+#include <cstdint>
 
 struct OcrWord {
     std::string text;
     // normalised koordinatlar [0..1]
     float x = 0, y = 0, w = 0, h = 0;
+    int   lineCount = 1; // Birleştirilmiş gerçek görsel satır sayısı (font boyutu hesabı için!)
 };
 
 struct OcrResult {
     bool              success = false;
     std::string       fullText;          // tüm metin (çeviri için)
-    std::vector<OcrWord> words;          // kelime bazlı (ileride koordinat overlay için)
-    std::string       errorMsg;
+    std::vector<OcrWord> words;          // blok/satır bazlı + koordinatlar
+    std::string       errorMsgTR;
+    std::string       errorMsgEN;
+    bool              noText = false;
 };
 
 namespace Ocr {
-    OcrResult runOcrSpace(std::vector<uint8_t> jpegData,
-                      const std::string& apiKey = "",
-                      const std::string& lang = "jpn");
+    OcrResult runOcrSpace(NothrowByteBuffer jpegData,
+                          const std::string& apiKey = "",
+                          int imgWidth = 1280, int imgHeight = 720);
 
-    OcrResult runGoogleVision(std::vector<uint8_t> jpegData,
-                         const std::string& apiKey,
-                         const std::string& lang = "ja");
+    OcrResult runGoogleVision(NothrowByteBuffer jpegData,
+                              const std::string& apiKey,
+                              int imgWidth = 1280, int imgHeight = 720);
 }

@@ -1546,18 +1546,95 @@ namespace tsl {
             inline static std::unordered_map<u64, std::shared_ptr<Glyph>> s_notificationGlyphCache;
             inline static std::unordered_map<u64, FontMetrics>            s_fontMetricsCache;
         
-            static constexpr size_t MAX_CACHE_SIZE              = 600;
-            static constexpr size_t CLEANUP_THRESHOLD           = 500;
-            static constexpr size_t MAX_NOTIFICATION_CACHE_SIZE = 200;
+            static constexpr size_t MAX_CACHE_SIZE              = 320;
+            static constexpr size_t CLEANUP_THRESHOLD           = 240;
+            static constexpr size_t MAX_NOTIFICATION_CACHE_SIZE = 100;
         
-            inline static stbtt_fontinfo* s_stdFont     = nullptr;
-            inline static stbtt_fontinfo* s_localFont   = nullptr;
-            inline static stbtt_fontinfo* s_localFontCN = nullptr;
-            inline static stbtt_fontinfo* s_localFontTW = nullptr;
-            inline static stbtt_fontinfo* s_localFontKO = nullptr;
-            inline static stbtt_fontinfo* s_extFont     = nullptr;
-            inline static bool s_hasLocalFont = false;
-            inline static bool s_initialized  = false;
+            inline static stbtt_fontinfo* s_stdFont        = nullptr;
+            inline static stbtt_fontinfo* s_localFont      = nullptr;
+            inline static stbtt_fontinfo* s_localFontCN    = nullptr;
+            inline static stbtt_fontinfo* s_localFontExtCN = nullptr;
+            inline static stbtt_fontinfo* s_localFontTW    = nullptr;
+            inline static stbtt_fontinfo* s_localFontKO    = nullptr;
+            inline static stbtt_fontinfo* s_extFont        = nullptr;
+            inline static bool  s_hasLocalFont = false;
+            inline static bool  s_initialized  = false;
+            inline static FILE* s_unifontFile  = nullptr;
+            inline static bool  s_unifontTried = false;
+
+            static bool loadUnifontGlyphUnsafe(u32 character, u32 fontSize, Glyph* outGlyph) {
+                if (character >= 0x10000 || !outGlyph) return false;
+                if (!s_unifontFile && !s_unifontTried) {
+                    s_unifontTried = true;
+                    FILE* f = std::fopen("sdmc:/config/translate/unifont.bin", "rb");
+                    if (f) {
+                        std::setvbuf(f, nullptr, _IONBF, 0); // 0 KB libc stream RAM!
+                        char hdr[16] = {0};
+                        if (std::fread(hdr, 1, 16, f) == 16 &&
+                            hdr[0] == 'U' && hdr[1] == 'N' && hdr[2] == 'I' && hdr[3] == 'F') {
+                            s_unifontFile = f;
+                        } else {
+                            std::fclose(f);
+                        }
+                    }
+                }
+                if (!s_unifontFile) return false;
+
+                const long offset = 16L + static_cast<long>(character) * 33L;
+                if (std::fseek(s_unifontFile, offset, SEEK_SET) != 0) return false;
+                u8 entry[33] = {0};
+                if (std::fread(entry, 1, 33, s_unifontFile) != 33) return false;
+
+                const int srcW = static_cast<int>(entry[0]);
+                if (srcW != 8 && srcW != 16) return false;
+                const int srcH = 16;
+
+                const int dstH = std::max(8, static_cast<int>(fontSize));
+                const int dstW = (srcW == 16) ? dstH : std::max(4, (dstH + 1) / 2);
+                u8* bmp = static_cast<u8*>(std::malloc(static_cast<size_t>(dstW) * static_cast<size_t>(dstH)));
+                if (!bmp) return false;
+
+                auto sampleBit = [&](int sx, int sy) -> float {
+                    if (sx < 0 || sx >= srcW || sy < 0 || sy >= srcH) return 0.0f;
+                    if (srcW == 8) {
+                        return ((entry[1 + sy] >> (7 - sx)) & 1u) ? 255.0f : 0.0f;
+                    } else {
+                        const u16 rowBits = (static_cast<u16>(entry[1 + sy * 2]) << 8) | entry[2 + sy * 2];
+                        return ((rowBits >> (15 - sx)) & 1u) ? 255.0f : 0.0f;
+                    }
+                };
+
+                for (int dy = 0; dy < dstH; ++dy) {
+                    const float fy = ((dy + 0.5f) * static_cast<float>(srcH) / static_cast<float>(dstH)) - 0.5f;
+                    const int y0 = std::clamp(static_cast<int>(std::floor(fy)), 0, srcH - 1);
+                    const int y1 = std::min(y0 + 1, srcH - 1);
+                    const float wy = std::clamp(fy - static_cast<float>(y0), 0.0f, 1.0f);
+                    for (int dx = 0; dx < dstW; ++dx) {
+                        const float fx = ((dx + 0.5f) * static_cast<float>(srcW) / static_cast<float>(dstW)) - 0.5f;
+                        const int x0 = std::clamp(static_cast<int>(std::floor(fx)), 0, srcW - 1);
+                        const int x1 = std::min(x0 + 1, srcW - 1);
+                        const float wx = std::clamp(fx - static_cast<float>(x0), 0.0f, 1.0f);
+                        const float top = sampleBit(x0, y0) * (1.0f - wx) + sampleBit(x1, y0) * wx;
+                        const float bot = sampleBit(x0, y1) * (1.0f - wx) + sampleBit(x1, y1) * wx;
+                        const float val = top * (1.0f - wy) + bot * wy;
+                        // Hafif kontrast artışı (küçük puntolarda net okunurluk için)
+                        int alpha = static_cast<int>(val * 1.15f);
+                        bmp[dy * dstW + dx] = static_cast<u8>(std::clamp(alpha, 0, 255));
+                    }
+                }
+
+                outGlyph->currFont     = s_stdFont;
+                outGlyph->currFontSize = 1.0f;
+                outGlyph->xAdvance     = dstW + 1;
+                outGlyph->bounds[0]    = 0;
+                outGlyph->bounds[1]    = -static_cast<int>(dstH * 0.82f);
+                outGlyph->bounds[2]    = dstW;
+                outGlyph->bounds[3]    = dstH + outGlyph->bounds[1];
+                outGlyph->width        = dstW;
+                outGlyph->height       = dstH;
+                outGlyph->glyphBmp     = bmp;
+                return true;
+            }
         
             static u64 generateCacheKey(u32 character, bool monospace, u32 fontSize) {
                 u64 key = (static_cast<u64>(character) << 32) | static_cast<u64>(fontSize);
@@ -1610,13 +1687,21 @@ namespace tsl {
                 auto it = targetCache.find(key);
                 if (it != targetCache.end()) return it->second;
         
-                if (cacheType == CacheType::Regular)
-                    trimCache(s_sharedGlyphCache, CLEANUP_THRESHOLD);
-                else
+                if (cacheType == CacheType::Regular) {
+                    if (s_sharedGlyphCache.size() >= MAX_CACHE_SIZE)
+                        trimCache(s_sharedGlyphCache, CLEANUP_THRESHOLD);
+                } else if (s_notificationGlyphCache.size() >= MAX_NOTIFICATION_CACHE_SIZE) {
                     trimCache(s_notificationGlyphCache, MAX_NOTIFICATION_CACHE_SIZE / 2);
+                }
         
                 auto glyph = std::make_shared<Glyph>();
-                glyph->currFont = selectFontForCharacterUnsafe(character);
+                stbtt_fontinfo* sysFont = findSystemFontUnsafe(character);
+                if (!sysFont && character > 32 && character < 0x10000 &&
+                    loadUnifontGlyphUnsafe(character, fontSize, glyph.get())) {
+                    targetCache[key] = glyph;
+                    return glyph;
+                }
+                glyph->currFont = sysFont ? sysFont : s_stdFont;
                 if (!glyph->currFont) return nullptr;
         
                 glyph->currFontSize = stbtt_ScaleForPixelHeight(glyph->currFont, fontSize);
@@ -1637,16 +1722,22 @@ namespace tsl {
                 return glyph;
             }
         
-            static stbtt_fontinfo* selectFontForCharacterUnsafe(u32 character) {
+            static stbtt_fontinfo* findSystemFontUnsafe(u32 character) {
                 if (!s_initialized) return nullptr;
-                if (stbtt_FindGlyphIndex(s_extFont, character))                          return s_extFont;
-                if (character == 0x00B0)                                                 return s_stdFont;
-                if (s_hasLocalFont && stbtt_FindGlyphIndex(s_localFont,   character))   return s_localFont;
-                if (stbtt_FindGlyphIndex(s_stdFont,     character))                      return s_stdFont;
-                if (stbtt_FindGlyphIndex(s_localFontCN, character))                      return s_localFontCN;
-                if (stbtt_FindGlyphIndex(s_localFontTW, character))                      return s_localFontTW;
-                if (stbtt_FindGlyphIndex(s_localFontKO, character))                      return s_localFontKO;
-                return s_stdFont;
+                if (s_extFont        && stbtt_FindGlyphIndex(s_extFont,        character)) return s_extFont;
+                if (character == 0x00B0)                                                   return s_stdFont;
+                if (s_hasLocalFont   && s_localFont && stbtt_FindGlyphIndex(s_localFont, character)) return s_localFont;
+                if (s_stdFont        && stbtt_FindGlyphIndex(s_stdFont,        character)) return s_stdFont;
+                if (s_localFontCN    && stbtt_FindGlyphIndex(s_localFontCN,    character)) return s_localFontCN;
+                if (s_localFontExtCN && stbtt_FindGlyphIndex(s_localFontExtCN, character)) return s_localFontExtCN;
+                if (s_localFontTW    && stbtt_FindGlyphIndex(s_localFontTW,    character)) return s_localFontTW;
+                if (s_localFontKO    && stbtt_FindGlyphIndex(s_localFontKO,    character)) return s_localFontKO;
+                return nullptr;
+            }
+
+            static stbtt_fontinfo* selectFontForCharacterUnsafe(u32 character) {
+                stbtt_fontinfo* f = findSystemFontUnsafe(character);
+                return f ? f : s_stdFont;
             }
         
         public:
@@ -1656,17 +1747,19 @@ namespace tsl {
                                         stbtt_fontinfo* localFontTW,
                                         stbtt_fontinfo* localFontKO,
                                         stbtt_fontinfo* extFont,
-                                        bool hasLocalFont) {
+                                        bool hasLocalFont,
+                                        stbtt_fontinfo* localFontExtCN = nullptr) {
                 std::lock_guard<std::mutex>          initLock(s_initMutex);
                 std::unique_lock<std::shared_mutex>  cacheLock(s_cacheMutex);
-                s_stdFont     = stdFont;
-                s_localFont   = localFont;
-                s_localFontCN = localFontCN;
-                s_localFontTW = localFontTW;
-                s_localFontKO = localFontKO;
-                s_extFont     = extFont;
-                s_hasLocalFont = hasLocalFont;
-                s_initialized  = true;
+                s_stdFont        = stdFont;
+                s_localFont      = localFont;
+                s_localFontCN    = localFontCN;
+                s_localFontExtCN = localFontExtCN;
+                s_localFontTW    = localFontTW;
+                s_localFontKO    = localFontKO;
+                s_extFont        = extFont;
+                s_hasLocalFont   = hasLocalFont;
+                s_initialized    = true;
             }
         
             static stbtt_fontinfo* selectFontForCharacter(u32 character) {
@@ -1722,14 +1815,20 @@ namespace tsl {
                 std::lock_guard<std::mutex>         initLock(s_initMutex);
                 std::unique_lock<std::shared_mutex> cacheLock(s_cacheMutex);
                 clearAllUnsafe();
-                s_initialized  = false;
-                s_stdFont      = nullptr;
-                s_localFont    = nullptr;
-                s_localFontCN  = nullptr;
-                s_localFontTW  = nullptr;
-                s_localFontKO  = nullptr;
-                s_extFont      = nullptr;
-                s_hasLocalFont = false;
+                if (s_unifontFile) {
+                    std::fclose(s_unifontFile);
+                    s_unifontFile = nullptr;
+                }
+                s_unifontTried   = false;
+                s_initialized    = false;
+                s_stdFont        = nullptr;
+                s_localFont      = nullptr;
+                s_localFontCN    = nullptr;
+                s_localFontExtCN = nullptr;
+                s_localFontTW    = nullptr;
+                s_localFontKO    = nullptr;
+                s_extFont        = nullptr;
+                s_hasLocalFont   = false;
             }
         
             static bool isInitialized() {
@@ -1798,6 +1897,7 @@ namespace tsl {
             stbtt_fontinfo m_stdFont, m_extFont;
             stbtt_fontinfo m_localFont;           // Primary font based on system language
             stbtt_fontinfo m_localFontCN;         // Chinese Simplified - always loaded
+            stbtt_fontinfo m_localFontExtCN;      // Extended Chinese Simplified - always loaded
             stbtt_fontinfo m_localFontTW;         // Chinese Traditional - always loaded
             stbtt_fontinfo m_localFontKO;         // Korean - always loaded
             bool m_hasLocalFont = false;          // Whether primary local font is valid
@@ -2020,10 +2120,8 @@ namespace tsl {
             }
 
             inline void drawRectAdaptive(s32 x, s32 y, s32 w, s32 h, const Color& color) {
-                if (!ult::limitedMemory)
-                    drawRectMultiThreaded(x, y, w, h, color);
-                else
-                    drawRect(x, y, w, h, color);
+                // Tek thread çizim: 60 FPS'te std::thread/128KB stack yarışı ve OOM crash'ini tamamen önler!
+                drawRect(x, y, w, h, color);
             }
 
 
@@ -2037,59 +2135,16 @@ namespace tsl {
              * @param color Color
              */
             inline void drawEmptyRect(s32 x, s32 y, s32 w, s32 h, Color color) {
-                const s32 x_end = x + w - 1;
-                const s32 y_end = y + h - 1;
-
-                if (x_end < 0 || y_end < 0 ||
-                    x >= cfg::FramebufferWidth ||
-                    y >= cfg::FramebufferHeight) [[unlikely]] return;
-
-                const s32 line_x_start = x < 0 ? 0 : x;
-                const s32 line_x_end   = x_end >= cfg::FramebufferWidth
-                                         ? cfg::FramebufferWidth - 1 : x_end;
-
-                u16* const fb16 = reinterpret_cast<u16*>(this->m_currentFramebuffer);
-                const u32  owv  = offsetWidthVar;
-                const u8   alpha = color.a;
-
-                // ── Horizontal lines — NEON row fill (xe is exclusive) ────────────
-                if (y >= 0 && y < cfg::FramebufferHeight)
-                    fillRowSpanNEON(fb16,
-                        blockLinearYPart(static_cast<u32>(y), owv),
-                        line_x_start, line_x_end + 1, color);
-
-                if (h > 1 && y_end >= 0 && y_end < cfg::FramebufferHeight)
-                    fillRowSpanNEON(fb16,
-                        blockLinearYPart(static_cast<u32>(y_end), owv),
-                        line_x_start, line_x_end + 1, color);
-
-                // ── Vertical lines — precompute x-column offset once per side ─────
-                // blockLinearOffset(px, yPart) = yPart + xPart(px).
-                // xPart depends only on px, so hoist it out of the row loop.
+                if (w <= 0 || h <= 0) [[unlikely]] return;
+                // drawRect üzerinden çiz -> aktif scissor (başlık/altbilgi kırpma) sınırlarına %100 uyar!
+                this->drawRect(x, y, w, 1, color);
+                if (h > 1) {
+                    this->drawRect(x, y + h - 1, w, 1, color);
+                }
                 if (h > 2) {
-                    const s32 line_y_start = (y + 1) < 0 ? 0 : (y + 1);
-                    const s32 line_y_end   = (y_end - 1) >= cfg::FramebufferHeight
-                                             ? cfg::FramebufferHeight - 1 : (y_end - 1);
-
-                    if (line_y_start <= line_y_end) {
-                        if (x >= 0 && x < cfg::FramebufferWidth) {
-                            const u32 px = static_cast<u32>(x);
-                            const u32 xPartL = ((px >> 5u) << 12u) | ((px & 16u) << 3u)
-                                             | ((px & 8u)  <<  1u) |  (px & 7u);
-                            for (s32 yi = line_y_start; yi <= line_y_end; ++yi)
-                                blendPixelDirect(fb16,
-                                    blockLinearYPart(static_cast<u32>(yi), owv) + xPartL,
-                                    color, alpha);
-                        }
-                        if (w > 1 && x_end >= 0 && x_end < cfg::FramebufferWidth) {
-                            const u32 px = static_cast<u32>(x_end);
-                            const u32 xPartR = ((px >> 5u) << 12u) | ((px & 16u) << 3u)
-                                             | ((px & 8u)  <<  1u) |  (px & 7u);
-                            for (s32 yi = line_y_start; yi <= line_y_end; ++yi)
-                                blendPixelDirect(fb16,
-                                    blockLinearYPart(static_cast<u32>(yi), owv) + xPartR,
-                                    color, alpha);
-                        }
+                    this->drawRect(x, y + 1, 1, h - 2, color);
+                    if (w > 1) {
+                        this->drawRect(x + w - 1, y + 1, 1, h - 2, color);
                     }
                 }
             }
@@ -3222,10 +3277,8 @@ namespace tsl {
             }
             
             inline void drawRoundedRect(s32 x, s32 y, s32 w, s32 h, s32 radius, Color color) {
-                if (!ult::limitedMemory)
-                    drawRoundedRectMultiThreaded(x, y, w, h, radius, color);
-                else
-                    drawRoundedRectSingleThreaded(x, y, w, h, radius, color);
+                // Tek thread çizim: 60 FPS'te std::thread/128KB stack fırtınasını ve 2347-0004 crash'ini kesin önler!
+                drawRoundedRectSingleThreaded(x, y, w, h, radius, color);
             }
             
                                                 
@@ -3496,16 +3549,8 @@ namespace tsl {
 
             template<typename Fn>
             static void dispatchRowChunks(u32 totalRows, Fn fn) {
-                const u32 n     = ult::numThreads;
-                const u32 chunk = (totalRows + n - 1u) / n;
-                u32 launched = 0u;
-                for (u32 t = 0u; t < n; ++t) {
-                    const u32 s = t * chunk;
-                    if (s >= totalRows) break;
-                    const u32 e = std::min(s + chunk, totalRows);
-                    ult::renderThreads[launched++] = std::thread([&fn, s, e]() { fn(s, e); });
-                }
-                for (u32 t = 0u; t < launched; ++t) ult::renderThreads[t].join();
+                // Tek thread: render sırasında std::thread stack OOM'unu kesin engelle
+                if (totalRows > 0u) fn(0u, totalRows);
             }
 
             inline void processBMPChunk(const u32 x, const u32 y, const s32 imageW, const u8* preprocessedData,
@@ -4369,6 +4414,16 @@ namespace tsl {
                 }
 
                 // Recalculate base layer dimensions from framebuffer size.
+                if (m_isFullscreen.load(std::memory_order_acquire)) {
+                    ult::layerEdge = 0;
+                    cfg::LayerPosX = 0;
+                    cfg::LayerPosY = 0;
+                    cfg::LayerWidth  = cfg::ScreenWidth;
+                    cfg::LayerHeight = cfg::ScreenHeight;
+                    viSetLayerSize(&this->m_layer, cfg::LayerWidth, cfg::LayerHeight);
+                    viSetLayerPosition(&this->m_layer, cfg::LayerPosX, cfg::LayerPosY);
+                    return;
+                }
                 {
                     const float divW = ult::windowedLayerPixelPerfect ? float(cfg::ScreenWidth)  : float(cfg::LayerMaxWidth);
                     const float divH = ult::windowedLayerPixelPerfect ? float(cfg::ScreenHeight) : float(cfg::LayerMaxHeight);
@@ -4955,6 +5010,77 @@ namespace tsl {
             inline void* getCurrentFramebuffer() {
                 return this->m_currentFramebuffer;
             }
+
+            void requestFullscreenMode(bool enabled) {
+                m_pendingFullscreen.store(enabled ? 1 : 0, std::memory_order_release);
+            }
+
+            bool isFullscreenMode() const {
+                return m_isFullscreen.load(std::memory_order_acquire);
+            }
+
+            bool applyPendingFullscreen() {
+                int req = m_pendingFullscreen.exchange(-1, std::memory_order_acq_rel);
+                if (req == -1 || !this->m_initialized) return false;
+                const bool enable = (req == 1);
+                if (enable == m_isFullscreen.load(std::memory_order_acquire)) return false;
+
+                const u16 newW = enable ? 1280 : ult::DefaultFramebufferWidth;
+                const u16 newH = enable ? 720  : ult::DefaultFramebufferHeight;
+
+                this->waitForVSync();
+                framebufferClose(&this->m_framebuffer);
+                m_isFullscreen.store(false, std::memory_order_release);
+
+                cfg::FramebufferWidth  = newW;
+                cfg::FramebufferHeight = newH;
+                offsetWidthVar = (((cfg::FramebufferWidth / 2) >> 4) << 3);
+                ult::correctFrameSize = (cfg::FramebufferWidth == 448 && cfg::FramebufferHeight == 720);
+                m_isFullscreen.store(enable, std::memory_order_release);
+
+                if (enable) {
+                    ult::layerEdge = 0;
+                    cfg::LayerPosX = 0;
+                    cfg::LayerPosY = 0;
+                    cfg::LayerWidth  = cfg::ScreenWidth;
+                    cfg::LayerHeight = cfg::ScreenHeight;
+                    viSetLayerSize(&this->m_layer, cfg::LayerWidth, cfg::LayerHeight);
+                    viSetLayerPosition(&this->m_layer, cfg::LayerPosX, cfg::LayerPosY);
+                } else {
+                    ult::layerEdge = 0;
+                    cfg::LayerPosX = 0;
+                    cfg::LayerPosY = 0;
+                    this->updateLayerSize();
+                }
+
+                // Switch VI/NWindow BufferQueue en az 2 tampon (double-buffering) gerektirir;
+                // tek tampon (numFbs=1) 2. karede nwindowDequeueBuffer'da kalıcı kilitlenme yapar!
+                Result rc = framebufferCreate(&this->m_framebuffer, &this->m_window,
+                                              cfg::FramebufferWidth, cfg::FramebufferHeight,
+                                              PIXEL_FORMAT_RGBA_4444, 2);
+                if (R_FAILED(rc)) {
+                    m_isFullscreen.store(false, std::memory_order_release);
+                    cfg::FramebufferWidth  = ult::DefaultFramebufferWidth;
+                    cfg::FramebufferHeight = ult::DefaultFramebufferHeight;
+                    offsetWidthVar = (((cfg::FramebufferWidth / 2) >> 4) << 3);
+                    ult::correctFrameSize = (cfg::FramebufferWidth == 448 && cfg::FramebufferHeight == 720);
+                    ult::layerEdge = 0;
+                    cfg::LayerPosX = 0;
+                    cfg::LayerPosY = 0;
+                    this->updateLayerSize();
+                    Result fbRc = framebufferCreate(&this->m_framebuffer, &this->m_window,
+                                                    cfg::FramebufferWidth, cfg::FramebufferHeight,
+                                                    PIXEL_FORMAT_RGBA_4444, 2);
+                    if (R_FAILED(fbRc)) {
+                        svcSleepThread(30'000'000ULL);
+                        fbRc = framebufferCreate(&this->m_framebuffer, &this->m_window,
+                                                 cfg::FramebufferWidth, cfg::FramebufferHeight,
+                                                 PIXEL_FORMAT_RGBA_4444, 2);
+                    }
+                    return false;
+                }
+                return true;
+            }
             
 
         private:
@@ -4972,6 +5098,8 @@ namespace tsl {
             }
             
             bool m_initialized = false;
+            std::atomic<int>  m_pendingFullscreen{-1};
+            std::atomic<bool> m_isFullscreen{false};
             ViDisplay m_display;
             ViLayer m_layer;
             Event m_vsyncEvent;
@@ -5202,7 +5330,7 @@ namespace tsl {
                     ASSERT_FATAL(tsl::hlp::viAddToLayerStack(&this->m_layer, ViLayerStack_Arbitrary));
                     ASSERT_FATAL(tsl::hlp::viAddToLayerStack(&this->m_layer, ViLayerStack_LastFrame));
                     ASSERT_FATAL(tsl::hlp::viAddToLayerStack(&this->m_layer, ViLayerStack_Null));
-                    ASSERT_FATAL(tsl::hlp::viAddToLayerStack(&this->m_layer, ViLayerStack_ApplicationForDebug));
+                    // ApplicationForDebug katmanına eklenmez -> OCR oyun görüntüsünü overlay olmadan temiz çeker
                     ASSERT_FATAL(tsl::hlp::viAddToLayerStack(&this->m_layer, ViLayerStack_Lcd));
                     
                     ASSERT_FATAL(viSetLayerSize(&this->m_layer, cfg::LayerWidth, cfg::LayerHeight));
@@ -5229,6 +5357,7 @@ namespace tsl {
                 FontManager::cleanup();
 
                 framebufferClose(&this->m_framebuffer);
+                m_isFullscreen.store(false, std::memory_order_release);
                 nwindowClose(&this->m_window);
                 viDestroyManagedLayer(&this->m_layer);
                 viCloseDisplay(&this->m_display);
@@ -5285,12 +5414,20 @@ namespace tsl {
                 fontBuffer = reinterpret_cast<u8*>(extFontData.address);
                 stbtt_InitFont(&this->m_extFont, fontBuffer, stbtt_GetFontOffsetForIndex(fontBuffer, 0));
                 
-                // Load all three local fonts unconditionally for fallback support
-                PlFontData cnFontData, twFontData, koFontData;
+                // Load all local fonts unconditionally for fallback support
+                PlFontData cnFontData, extCnFontData, twFontData, koFontData;
                 
                 TSL_R_TRY(plGetSharedFontByType(&cnFontData, PlSharedFontType_ChineseSimplified));
                 fontBuffer = reinterpret_cast<u8*>(cnFontData.address);
                 stbtt_InitFont(&this->m_localFontCN, fontBuffer, stbtt_GetFontOffsetForIndex(fontBuffer, 0));
+
+                stbtt_fontinfo* extCnPtr = nullptr;
+                if (R_SUCCEEDED(plGetSharedFontByType(&extCnFontData, PlSharedFontType_ExtChineseSimplified))) {
+                    fontBuffer = reinterpret_cast<u8*>(extCnFontData.address);
+                    if (stbtt_InitFont(&this->m_localFontExtCN, fontBuffer, stbtt_GetFontOffsetForIndex(fontBuffer, 0))) {
+                        extCnPtr = &this->m_localFontExtCN;
+                    }
+                }
                 
                 TSL_R_TRY(plGetSharedFontByType(&twFontData, PlSharedFontType_ChineseTraditional));
                 fontBuffer = reinterpret_cast<u8*>(twFontData.address);
@@ -5307,7 +5444,8 @@ namespace tsl {
                                            &this->m_localFontTW, 
                                            &this->m_localFontKO,
                                            &this->m_extFont,
-                                           this->m_hasLocalFont);
+                                           this->m_hasLocalFont,
+                                           extCnPtr);
                 
                 return 0;
             }
@@ -6296,6 +6434,7 @@ namespace tsl {
 
             std::string m_pageLeftName;
             std::string m_pageRightName;
+            std::string m_extraFooter;
         
         #if USING_WIDGET_DIRECTIVE
             bool m_showWidget = false;
@@ -6306,11 +6445,11 @@ namespace tsl {
             int fontSize;
         
         #if IS_LAUNCHER_DIRECTIVE
-            OverlayFrame(const std::string& title, const std::string& subtitle, const bool& _noClickableItems=false, const std::string& menuMode = "", const std::string& colorSelection = "", const std::string& pageLeftName = "", const std::string& pageRightName = "")
-                : Element(), m_title(title), m_subtitle(subtitle), m_noClickableItems(_noClickableItems), m_menuMode(menuMode), m_colorSelection(colorSelection), m_pageLeftName(pageLeftName), m_pageRightName(pageRightName) {
+            OverlayFrame(const std::string& title, const std::string& subtitle, const bool& _noClickableItems=false, const std::string& menuMode = "", const std::string& colorSelection = "", const std::string& pageLeftName = "", const std::string& pageRightName = "", const std::string& extraFooter = "")
+                : Element(), m_title(title), m_subtitle(subtitle), m_noClickableItems(_noClickableItems), m_menuMode(menuMode), m_colorSelection(colorSelection), m_pageLeftName(pageLeftName), m_pageRightName(pageRightName), m_extraFooter(extraFooter) {
         #else
-            OverlayFrame(const std::string& title, const std::string& subtitle, const bool& _noClickableItems=false, const std::string& pageLeftName = "", const std::string& pageRightName = "")
-                : Element(), m_title(title), m_subtitle(subtitle), m_noClickableItems(_noClickableItems), m_pageLeftName(pageLeftName), m_pageRightName(pageRightName) {
+            OverlayFrame(const std::string& title, const std::string& subtitle, const bool& _noClickableItems=false, const std::string& pageLeftName = "", const std::string& pageRightName = "", const std::string& extraFooter = "")
+                : Element(), m_title(title), m_subtitle(subtitle), m_noClickableItems(_noClickableItems), m_pageLeftName(pageLeftName), m_pageRightName(pageRightName), m_extraFooter(extraFooter) {
         #endif
                     ult::activeHeaderHeight = 97;
                     ult::loadWallpaperFileWhenSafe();
@@ -6521,6 +6660,7 @@ namespace tsl {
                 const std::string currentBottomLine =
                     "\uE0E1" + ult::GAP_2 +
                     (interpreterIsRunningNow ? ult::HIDE : ult::BACK) + ult::GAP_1 +
+                    (m_extraFooter.empty() ? "" : m_extraFooter + ult::GAP_1) +
                     (!m_noClickableItems && !interpreterIsRunningNow ? "\uE0E0" + ult::GAP_2 + ult::OK + ult::GAP_1 : "") +
                     (interpreterIsRunningNow ? "\uE0E5" + ult::GAP_2 + ult::CANCEL + ult::GAP_1 : "") +
                     (!interpreterIsRunningNow
@@ -6537,6 +6677,7 @@ namespace tsl {
                 const std::string currentBottomLine =
                     "\uE0E1" + ult::GAP_2 + ult::BACK + ult::GAP_1 +
                     (!m_noClickableItems ? "\uE0E0" + ult::GAP_2 + ult::OK + ult::GAP_1 : "") +
+                    (m_extraFooter.empty() ? "" : m_extraFooter + ult::GAP_1) +
                     (!m_pageLeftName.empty()  ? "\uE0ED" + ult::GAP_2 + m_pageLeftName  :
                      !m_pageRightName.empty() ? "\uE0EE" + ult::GAP_2 + m_pageRightName : "");
                 const bool _hasOkBtn = !m_noClickableItems;
@@ -12908,6 +13049,10 @@ namespace tsl {
         inline void restoreFocus() {
             this->m_initialFocusSet = false;
         }
+
+        virtual bool acceptsInput() const { return true; }
+
+        virtual void onPassiveTouch(u32 touchCount, const HidTouchState& touchPos) {}
         
     protected:
         constexpr static inline auto a = &gfx::Renderer::a;
@@ -12990,6 +13135,10 @@ namespace tsl {
          *
          */
         virtual void onHide() {}
+
+        virtual bool onActivationCombo() { return false; }
+
+        virtual void onBackgroundInput(u64 keysDown, u64 keysHeld) {}
         
         /**
          * @brief Loads the default Gui
@@ -13302,6 +13451,10 @@ namespace tsl {
             static std::atomic<bool> notificationCacheNeedsClearing{false};
 
             auto& renderer = gfx::Renderer::get();
+            if (renderer.applyPendingFullscreen() && !this->m_guiStack.empty()) {
+                if (auto* top = this->getCurrentGui()->getTopElement())
+                    top->invalidate();
+            }
             renderer.startFrame();
         
             // Handle main UI rendering
@@ -13391,7 +13544,10 @@ namespace tsl {
         
             auto& currentGui = this->getCurrentGui();
 
-            if (!currentGui) {
+            if (!currentGui || !currentGui->acceptsInput()) {
+                if (currentGui) {
+                    currentGui->onPassiveTouch(touchDetected ? 1u : 0u, touchPos);
+                }
                 elm::Element::setInputMode(InputMode::Controller);
                 oldTouchPos = { 0 };
                 initialTouchPos = { 0 };
@@ -13809,15 +13965,18 @@ namespace tsl {
             const float menuRightEdge  = 245.0f + ult::layerEdge - 17;
             const u32   footerY        = cfg::FramebufferHeight - 73U + 1;
 
-            const bool backTouched = (touchPos.x >= backLeftEdge && touchPos.x < backRightEdge && touchPos.y > footerY) &&
+            const bool isFullscreen = gfx::Renderer::get().isFullscreenMode();
+            const bool backTouched = !isFullscreen &&
+                                     (touchPos.x >= backLeftEdge && touchPos.x < backRightEdge && touchPos.y > footerY) &&
                                      (initialTouchPos.x >= backLeftEdge && initialTouchPos.x < backRightEdge && initialTouchPos.y > footerY);
-            const bool selectTouched = !noClickable &&
+            const bool selectTouched = !isFullscreen && !noClickable &&
                                        (touchPos.x >= selectLeftEdge && touchPos.x < selectRightEdge && touchPos.y > footerY) &&
                                        (initialTouchPos.x >= selectLeftEdge && initialTouchPos.x < selectRightEdge && initialTouchPos.y > footerY);
-            const bool nextPageTouched = ult::hasNextPageButton.load(std::memory_order_acquire) &&
+            const bool nextPageTouched = !isFullscreen && ult::hasNextPageButton.load(std::memory_order_acquire) &&
                                          (touchPos.x >= nextPageLeftEdge && touchPos.x < nextPageRightEdge && touchPos.y > footerY) &&
                                          (initialTouchPos.x >= nextPageLeftEdge && initialTouchPos.x < nextPageRightEdge && initialTouchPos.y > footerY);
-            const bool menuTouched = (touchPos.x > ult::layerEdge+11U && touchPos.x <= menuRightEdge && touchPos.y > 10U && touchPos.y <= 83U) &&
+            const bool menuTouched = !isFullscreen &&
+                                     (touchPos.x > ult::layerEdge+11U && touchPos.x <= menuRightEdge && touchPos.y > 10U && touchPos.y <= 83U) &&
                                      (initialTouchPos.x > ult::layerEdge+11U && initialTouchPos.x <= menuRightEdge && initialTouchPos.y > 10U && initialTouchPos.y <= 83U);
 
             bool shouldTriggerRumble = false;
@@ -13871,7 +14030,8 @@ namespace tsl {
                 }
                 
                 oldTouchPos = touchPos;
-                if ((touchPos.x < ult::layerEdge || touchPos.x > cfg::FramebufferWidth + ult::layerEdge) &&
+                if (!isFullscreen &&
+                    (touchPos.x < ult::layerEdge || touchPos.x > cfg::FramebufferWidth + ult::layerEdge) &&
                     tsl::elm::Element::getInputMode() == tsl::InputMode::Touch) {
                     oldTouchPos = { 0 };
                     initialTouchPos = { 0 };
@@ -14720,7 +14880,10 @@ namespace tsl {
                         #endif
                         
                         if (shData->overlayOpen) {
-                            if (!disableHiding) {
+                            if (tsl::Overlay::get()->onActivationCombo()) {
+                                // Overlay handled the combo itself (e.g., exiting Live Mode back to menu)
+                                shData->keysDown = 0;
+                            } else if (!disableHiding) {
                         #if IS_STATUS_MONITOR_DIRECTIVE
                                 if (!isValidOverlayMode()) {  // only guard the hide
                         #endif
@@ -14824,7 +14987,10 @@ namespace tsl {
                                     const auto hideStatus = ult::parseValueFromIniSection(
                                         ult::OVERLAYS_INI_FILEPATH, overlayFileName, ult::HIDE_STR);
                                     if (hideStatus == ult::TRUE_STR) {
-                                        shData->keysDownPending |= shData->keysDown;
+                                        if (shData->overlayOpen) {
+                        tsl::Overlay::get()->onBackgroundInput(shData->keysDown, shData->keysHeld);
+                    }
+                    shData->keysDownPending |= shData->keysDown;
                                         continue;
                                     }
                                 }
@@ -15012,6 +15178,9 @@ namespace tsl {
                     }
                 //#endif
                     
+                    if (shData->overlayOpen) {
+                        tsl::Overlay::get()->onBackgroundInput(shData->keysDown, shData->keysHeld);
+                    }
                     shData->keysDownPending |= shData->keysDown;
                 }
 
