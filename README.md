@@ -20,6 +20,11 @@
   <a href="#tr-kurulum-ve-kullanım-rehberi"><img src="https://img.shields.io/badge/Dil-Türkçe-red?style=for-the-badge" alt="Türkçe"></a>
 </div>
 
+<p align="center">
+  <img src="assets/TranslateNXBanner.png" alt="Nintendo Switch OLED running TranslateNX on a gaming desk" width="1000">
+</p>
+
+<a name="en-setup-and-usage-guide"></a>
 ---
 
 ## (EN) Setup and Usage Guide
