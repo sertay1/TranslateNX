@@ -61,6 +61,15 @@ Make sure your Switch meets these minimum versions and memory setting before ins
 **Method 1: Homebrew App Store (Automatic Installation)**
 You can download and install **TranslateNX** directly on your Switch via the [HB App Store](https://apps.fortheusers.org/switch/TranslateNX).
 
+<div align="center">
+  <a href="https://apps.fortheusers.org/switch/TranslateNX">
+    <img src="assets/hbappstore.png" alt="HB App Store" width="250">
+  </a>
+  <br>
+  <a href="https://apps.fortheusers.org/switch/TranslateNX">HB Store Download Link</a>
+</div>
+<br>
+
 **Method 2: Manual Installation**
 You can install the application by downloading it on your computer and transferring it to your SD card:
 
@@ -166,6 +175,15 @@ Cihazın çökmesini (crash) önlemek için kurulumdan önce aşağıdaki minimu
 **Yöntem 1: Homebrew App Store (Otomatik Kurulum)**
 Uygulamayı doğrudan Switch üzerinden [HB App Store](https://apps.fortheusers.org/switch/TranslateNX) aracılığıyla indirip kurabilirsiniz.
 
+<div align="center">
+  <a href="https://apps.fortheusers.org/switch/TranslateNX">
+    <img src="assets/hbappstore.png" alt="HB App Store" width="250">
+  </a>
+  <br>
+  <a href="https://apps.fortheusers.org/switch/TranslateNX">HB Store İndirme Linki</a>
+</div>
+<br>
+
 **Yöntem 2: Manuel Kurulum**
 Uygulamayı bilgisayarınıza indirip SD kartınıza atarak kurabilirsiniz:
 
@@ -225,7 +243,7 @@ Aldığınız API anahtarlarını uygulamaya tanıtmak için iki yöntemden biri
 1. **UltraHand'i Açın:** Oyundayken parmağınızı ekranın sol kenarından sağa doğru kaydırarak veya **L + R + D-Pad Aşağı + Sağ Analog (R-Stick)** kombinasyonuna basarak UltraHand arayüzünü çağırın.
 2. **TranslateNX'i Başlatın:** Listeden **TranslateNX**'i seçip açın. *(İpucu: Üzerindeyken `Y` tuşuna basarak favori kısayol atayabilirsiniz.)*
 3. **Ayarları Yapılandırın:** **Ayarlar** bölümünden (overlay içinden veya `TranslateNX.nro` üzerinden) OCR/Çeviri API'lerini, **Hedef Dili** *(kaynak dil otomatik algılanır)*, **Çeviri Modunu**, **Görünümü** ve **Oyun İçi Kısayolu** seçin.
-4. **Çeviriye Başlayın:** **Çevir** (kısayolunuza bastığınızda anında çevirir) veya **Canlı Çeviri** (yeni diyalogları otomatik algılayıp çevirir) seçeneğiyle başlayın. Kısayola tekrar basarak çeviriyi gizleyebilir veya yenileyebilirsiniz.
+4. **Çeviriye Başlayın:** **Çevir** (kısayolunuza bastığınızda anında çevirir) veya **Canlı Çeviri** (yeni diyalogları otomatik algılayıp çevirir) seçeneğiyle başlayın. Kısayolunuza tekrar basarak çeviriyi gizleyebilir veya yenileyebilirsiniz.
 5. **Güncel Kalın:** Hem overlay hem de `TranslateNX.nro` içindeki **Güncelleme** sekmesinden `config.ini` dosyanız korunarak yeni sürümleri doğrudan GitHub üzerinden kurabilirsiniz.
 
 ---
