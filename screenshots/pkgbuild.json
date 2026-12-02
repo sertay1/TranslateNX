@@ -1,0 +1,35 @@
+{
+    "package": "TranslateNX",
+    "info": {
+        "title": "TranslateNX",
+        "author": "SertAy",
+        "category": "utility",
+        "version": "2.0.0",
+        "description": "Real-time in-game translation overlay for Nintendo Switch.",
+        "details": "TranslateNX V2.0.0 brings fast, standalone in-game translation to Nintendo Switch with no PC or phone required! Translate on-screen text across 100+ languages  with Full Screen, Selected Area, Smart Live Auto-Translate, and Touch-Scrollable Classic List modes, custom hotkeys, live API status/quota tracking, and a built-in GitHub auto-updater.\n\nSupports Google Cloud Vision, OCR.space, DeepL, Google Cloud Translate, and MyMemory.\n\nRequirements: Firmware 23.x+, Atmosphère 1.12.1+, Ultrahand Overlay 2.5.4+, nx-ovlloader v2.0.3+, and Overlay Memory = 10 MB (Ultrahand > + > System)."
+    },
+    "assets": [
+        {
+            "url": "https://github.com/sertay1/TranslateNX/releases/download/v2.0.0/TranslateNX_2.0.0.zip",
+            "type": "extract",
+            "dest": "/"
+        },
+        {
+            "type": "icon",
+            "url": "icon.png"
+        },
+        {
+            "type": "screenshot",
+            "url": "1.png"
+        },
+        {
+            "type": "screenshot",
+            "url": "2.png"
+        },
+        {
+            "type": "screenshot",
+            "url": "3.png"
+        }
+    ],
+    "changelog": "TranslateNX V2.0.0: In-game hotkey & Smart Live Auto-Translate, Full Screen / Selected Area / Touch Classic List modes, custom hotkeys, 100+ languages with universal Unifont + RTL shaping, live config reload & per-key quota tracking, local Wi-Fi QR dashboard, and built-in GitHub auto-updater."
+}
