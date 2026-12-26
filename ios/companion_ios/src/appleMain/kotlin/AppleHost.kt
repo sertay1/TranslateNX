@@ -5,6 +5,7 @@ package com.sertay.translatenxbridge
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocPointerTo
@@ -46,6 +47,7 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSCaseInsensitiveSearch
 import platform.Foundation.NSData
 import platform.Foundation.NSDataWritingAtomic
+import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSLocale
@@ -274,6 +276,13 @@ abstract class AppleHost(override val offline: OfflineTranslator) : Host {
         }
     }
 
+    /** Hata iletisi; başarılıysa null */
+    private fun perform(picture: ApplePicture, request: VNRecognizeTextRequest): String? = memScoped {
+        val error = alloc<ObjCObjectVar<NSError?>>()
+        val handler = VNImageRequestHandler(cGImage = picture.image, options = emptyMap<Any?, Any>())
+        if (handler.performRequests(listOf(request), error.ptr)) null else error.value?.localizedDescription ?: T("Unexpected response")
+    }
+
     override fun recognize(picture: Picture, script: String): List<TextBox> {
         val request = VNRecognizeTextRequest(null)
         request.recognitionLevel = VNRequestTextRecognitionLevelAccurate
@@ -285,8 +294,10 @@ abstract class AppleHost(override val offline: OfflineTranslator) : Host {
             "korean" -> request.recognitionLanguages = listOf("ko-KR", "en-US")
             else -> request.automaticallyDetectsLanguage = true
         }
-        val handler = VNImageRequestHandler(cGImage = (picture as ApplePicture).image, options = emptyMap<Any?, Any>())
-        if (!handler.performRequests(listOf(request), null)) throw IOException(T("Unexpected response"))
+        if (perform(picture as ApplePicture, request) != null) {
+            request.usesCPUOnly = true  // hızlandırıcı kullanılamıyor (ör. simülatör)
+            perform(picture, request)?.let { throw IOException(it) }
+        }
         return request.results.orEmpty().mapNotNull { r ->
             val line = r as? VNRecognizedTextObservation ?: return@mapNotNull null
             val text = (line.topCandidates(1u).firstOrNull() as? VNRecognizedText)?.string?.trim().orEmpty()
