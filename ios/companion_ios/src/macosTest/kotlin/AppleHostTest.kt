@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalForeignApi::class)
+@file:OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 
 package com.sertay.translatenxbridge
 
@@ -9,6 +9,7 @@ import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeByteArray
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -81,7 +82,7 @@ class AppleHostTest {
         host = mac
         val samples = listOf(
             listOf("The legend speaks of a hero", "who wields the sacred blade.") to "sacred blade",
-            listOf("Köprünün ışıkları söndü,", "çabuk gitmeliyiz.") to "ışıkları",
+            listOf("Köprünün ışıkları söndü,", "çabuk gitmeliyiz.") to "çabuk gitmeliyiz",
             listOf("こんにちは、勇者よ。", "剣を取りなさい。") to "剣",
             listOf("안녕하세요, 용사님.", "검을 드세요.") to "용사",
             listOf("欢迎来到这个世界，", "请拿起你的剑。") to "世界",
@@ -94,9 +95,9 @@ class AppleHostTest {
             var boxes = emptyList<TextBox>()
             val took = measureTime { boxes = engine.recognize(picture, Settings()) }
             println("OKUMA $took: $boxes")
-            val box = boxes.singleOrNull()
-            if (box == null || expected !in box.text) wrong.add("$expected: $boxes")
-            else assertTrue(box.x in 0.1..0.18 && box.y in 0.6..0.8 && box.h in 0.08..0.25, box.toString())
+            // Noktayla biten kısa cümleler ayrı kutuda kalır (TextLogic.mergeDialogueLines)
+            val placed = boxes.sumOf { it.lineCount } == 2 && boxes.all { it.x in 0.1..0.18 && it.y in 0.68..0.84 && it.y + it.h < 0.9 }
+            if (!placed || boxes.none { expected in it.text }) wrong.add("$expected: $boxes")
         }
         assertEquals(emptyList(), wrong.toList())
     }

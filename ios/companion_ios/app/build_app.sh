@@ -5,9 +5,10 @@ set -eu
 cd "$(dirname "$0")/.."
 sdk=$1
 min=17.4
+# Hata ayıklama sürümü, Kotlin'in bildiği en yeni SDK'nın bütün işlevlerini ister ve eski Xcode'da bağlanmaz: hep release
 case $sdk in
   iphoneos) target=arm64-apple-ios$min; platform=iPhoneOS; kotlin=iosArm64/releaseFramework; task=linkReleaseFrameworkIosArm64 ;;
-  iphonesimulator) target=arm64-apple-ios$min-simulator; platform=iPhoneSimulator; kotlin=iosSimulatorArm64/debugFramework; task=linkDebugFrameworkIosSimulatorArm64 ;;
+  iphonesimulator) target=arm64-apple-ios$min-simulator; platform=iPhoneSimulator; kotlin=iosSimulatorArm64/releaseFramework; task=linkReleaseFrameworkIosSimulatorArm64 ;;
   *) echo "iphoneos ya da iphonesimulator" >&2; exit 2 ;;
 esac
 mkdir -p build
