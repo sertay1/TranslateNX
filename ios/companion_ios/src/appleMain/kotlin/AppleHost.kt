@@ -194,7 +194,7 @@ abstract class AppleHost(override val offline: OfflineTranslator) : Host {
         }
     }
 
-    private object NoRedirects : NSObject(), NSURLSessionTaskDelegateProtocol {
+    private class NoRedirects : NSObject(), NSURLSessionTaskDelegateProtocol {
         override fun URLSession(
             session: NSURLSession, task: NSURLSessionTask, willPerformHTTPRedirection: NSHTTPURLResponse,
             newRequest: NSURLRequest, completionHandler: (NSURLRequest?) -> Unit
@@ -202,7 +202,7 @@ abstract class AppleHost(override val offline: OfflineTranslator) : Host {
     }
 
     private val session: NSURLSession = NSURLSession.sessionWithConfiguration(
-        NSURLSessionConfiguration.ephemeralSessionConfiguration, NoRedirects, null
+        NSURLSessionConfiguration.ephemeralSessionConfiguration, NoRedirects(), null
     )
 
     override suspend fun http(method: String, url: String, headers: Map<String, String>, body: ByteArray?, timeoutMs: Int): HttpReply =
