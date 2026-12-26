@@ -1,0 +1,17 @@
+# Python 3.14. Mac: yalnızca Apple işlemcili (onnxruntime'ın Intel Mac sürümü yok)
+certifi==2026.2.25
+ctranslate2==4.9.1
+numpy==2.4.3
+omegaconf==2.4.0
+onnxruntime-directml==1.24.4; sys_platform == "win32"
+onnxruntime==1.24.4; sys_platform == "darwin"
+opencv-python-headless==5.0.0.93
+pillow==12.1.1
+pyclipper==1.4.0
+pyinstaller==6.19.0
+pyinstaller-hooks-contrib==2026.3
+pywebview==6.2.1
+PyYAML==6.0.3
+rapidocr==3.10.0
+sentencepiece==0.2.3
+shapely==2.2.0
