@@ -1,0 +1,57 @@
+name: iPhone
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Hazırlık
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_arm64" >> "$GITHUB_ENV"
+          # Kaynaklar depoda "ios" klasöründe de durabilir
+          if [ -d ios/companion_ios ]; then echo "SRC=ios" >> "$GITHUB_ENV"; else echo "SRC=." >> "$GITHUB_ENV"; fi
+          xcodebuild -version
+      - name: Uygulama
+        run: |
+          cd "$SRC"
+          sh companion_ios/app/build_app.sh iphoneos 2>&1 | tee build.log || {
+            grep -E "error:|^e: " build.log | sort -u | head -9 | sed 's/^/::error::/'
+            exit 1
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TranslateNX_iPhone
+          path: "**/build/TranslateNX_iPhone.ipa"
+          if-no-files-found: error
+      - name: Simülatör
+        run: |
+          cd "$SRC"
+          sh companion_ios/app/build_app.sh iphonesimulator
+          python3 tests/ios_sim.py companion_ios/build/iphonesimulator/Payload/TranslateNX.app ekran
+      - name: Testler
+        if: always()
+        run: |
+          xcrun simctl shutdown all || true   # aynı kapıları kullanıyor
+          cd "$SRC/companion_ios"
+          sh ./gradlew macosArm64Test --console=plain -i 2>&1 | tee test.log | grep -E "OKUMA|ADRES|PASSED|FAILED|BUILD" || true
+          grep -q "BUILD SUCCESSFUL" test.log || {
+            grep -E "FAILED|AssertionError|Exception:" test.log | sort -u | head -9 | sed 's/^/::error::/'
+            exit 1
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ekran
+          path: |
+            **/ekran/*.png
+            **/test.log
