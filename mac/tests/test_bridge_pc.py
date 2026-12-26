@@ -342,6 +342,16 @@ class NamesAndConfig(unittest.TestCase):
         self.assertTrue(bs.BridgeServer._overlaps(a, dict(a, y=.72)))
         self.assertFalse(bs.BridgeServer._overlaps(a, dict(a, y=.76)))
 
+    def test_start_does_not_look_up_host_name(self):
+        srv = bs.BridgeServer(bs.BridgeConfig())
+        srv.cfg.port = 28921
+        self.addCleanup(srv.stop)
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("ad sorgusu")), \
+                mock.patch("socket.gethostbyaddr", side_effect=AssertionError("ad sorgusu")):
+            srv.start()
+        with urllib.request.urlopen("http://127.0.0.1:28921/ping", timeout=5) as r:
+            self.assertTrue(json.load(r)["ok"])
+
     def test_second_copy_reports_busy_port(self):
         one = bs.BridgeServer(bs.BridgeConfig())
         one.cfg.port = 28911

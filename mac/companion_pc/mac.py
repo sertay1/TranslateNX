@@ -1,6 +1,8 @@
 """Yalnızca macOS: açılış ayarları ve güncellemenin kurulması."""
+import faulthandler
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +24,7 @@ _activity = None
 def prepare() -> None:
     """Pencere açılmadan önce, ana iş parçacığında."""
     global _activity
+    faulthandler.register(signal.SIGUSR1)  # takılırsa nerede beklediğini yazdırır (tests/mac_package.py)
     import certifi
     # Paketlenmiş Python'un kök sertifikaları yoktur
     os.environ.setdefault("SSL_CERT_FILE", certifi.where())

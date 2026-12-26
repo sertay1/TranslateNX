@@ -9,6 +9,7 @@ import json
 import os
 import re
 import socket
+import socketserver
 import struct
 import subprocess
 import sys
@@ -2494,7 +2495,9 @@ class BridgeServer:
 
             def server_bind(self):
                 exclusive_port(self.socket)
-                super().server_bind()
+                # HTTPServer burada bilgisayarın tam adını ağa sorar; Mac'te cevap gelmezse açılış uzun süre takılır
+                socketserver.TCPServer.server_bind(self)
+                self.server_name, self.server_port = self.server_address[:2]
 
         # İki kapı da burada açılır: biri doluysa "Hazır" görünüp Switch'i bekletmek yerine açıkça hata verilir
         try:

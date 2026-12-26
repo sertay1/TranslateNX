@@ -1,6 +1,7 @@
 import collections
 import ctypes
 import json
+import multiprocessing
 import os
 import sys
 import threading
@@ -416,6 +417,7 @@ class App:
 
     def _fail(self, err: str) -> None:
         self._status = "error"
+        print(err, file=sys.stderr, flush=True)
         self._notice(err, error=True)
         self.changed()
 
@@ -648,4 +650,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()  # Mac'te kitaplıkların yardımcı işlemi programı yeniden başlatır: ikinci pencere açılmasın
     main()

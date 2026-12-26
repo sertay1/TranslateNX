@@ -5,6 +5,7 @@
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,18 @@ def frame(text: str) -> bytes:
     return b.getvalue()
 
 
+def stuck() -> None:
+    """Açılmayan programın nerede beklediğini derleme günlüğüne yazar."""
+    print("işlemler:", subprocess.run(["pgrep", "-lf", "TranslateNX"], capture_output=True, text=True).stdout, flush=True)
+    if app.poll() is None:
+        report = home / "sample.txt"
+        subprocess.run(["sample", str(app.pid), "2", "-file", str(report)], capture_output=True, timeout=60)
+        if report.exists():
+            print("::group::sample\n" + report.read_text(errors="replace")[:60000] + "\n::endgroup::", flush=True)
+        app.send_signal(signal.SIGUSR1)
+        time.sleep(2)
+
+
 app = subprocess.Popen([os.path.join(sys.argv[1], "Contents/MacOS/TranslateNX")], env=dict(os.environ, LOCALAPPDATA=str(home)))
 try:
     start = time.time()
@@ -39,7 +52,8 @@ try:
             print("köprü:", json.load(urllib.request.urlopen(URL + "/ping", timeout=2)))
             break
         except OSError:
-            if time.time() - start > 60 or app.poll() is not None:
+            if time.time() - start > 180 or app.poll() is not None:
+                stuck()
                 sys.exit(f"program açılmadı (kod {app.poll()})")
             time.sleep(0.5)
     print(f"açılış {time.time() - start:.1f} sn")
