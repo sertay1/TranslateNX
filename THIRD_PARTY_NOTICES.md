@@ -1,14 +1,14 @@
 # Third-party fonts / Üçüncü taraf yazı tipleri
 
-`translatenx.ovl` and `TranslateNX.nro` embed subsets of these fonts (made by `tools/build_fonts.py`; the originals are in `tools/fonts/`) / `translatenx.ovl` ve `TranslateNX.nro` bu yazı tiplerinin küçültülmüş hâllerini içerir (`tools/build_fonts.py` üretir; asılları `tools/fonts/` içindedir):
+`translatenx.ovl` and `TranslateNX.nro` embed subsets of these fonts / `translatenx.ovl` ve `TranslateNX.nro` bu yazı tiplerinin küçültülmüş hâllerini içerir:
 
 | File | Font | Copyright | License |
 | --- | --- | --- | --- |
-| `tools/fonts/arabic.ttf` | Noto Naskh Arabic UI 1.08 | © 2013 Google Inc. | [SIL Open Font License 1.1](https://openfontlicense.org) |
-| `tools/fonts/devanagari.ttf` | Noto Sans Devanagari UI 2.000 | © 2015 Google Inc. | [SIL Open Font License 1.1](https://openfontlicense.org) |
-| `tools/fonts/thai.ttf` | Noto Sans Thai UI 1.04 | © 2012 Google Inc. | [SIL Open Font License 1.1](https://openfontlicense.org) |
-| `tools/fonts/sd/*.ttf` | Noto Sans Armenian 2.008, Bengali 3.011, Ethiopic 2.102, Georgian 2.005, Gujarati 2.106, Gurmukhi 2.004, Hebrew 3.001, Kannada 2.006, Khmer 2.004, Lao 2.003, Malayalam 2.104, Myanmar 2.107, Sinhala 3.000, Tamil 2.004, Telugu 2.005 (stored at the end of `unifont.bin`) | © 2022-2025 [The Noto Project Authors](https://github.com/notofonts) | [SIL Open Font License 1.1](https://openfontlicense.org) |
-| `tools/fonts/latin.ttf` | Roboto 2.138 | © 2011 Google Inc. | [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| `arabic.ttf` | Noto Naskh Arabic UI 1.08 | © 2013 Google Inc. | [SIL Open Font License 1.1](https://openfontlicense.org) |
+| `devanagari.ttf` | Noto Sans Devanagari UI 2.000 | © 2015 Google Inc. | [SIL Open Font License 1.1](https://openfontlicense.org) |
+| `thai.ttf` | Noto Sans Thai UI 1.04 | © 2012 Google Inc. | [SIL Open Font License 1.1](https://openfontlicense.org) |
+| `unifont.bin` | Noto Sans Armenian 2.008, Bengali 3.011, Ethiopic 2.102, Georgian 2.005, Gujarati 2.106, Gurmukhi 2.004, Hebrew 3.001, Kannada 2.006, Khmer 2.004, Lao 2.003, Malayalam 2.104, Myanmar 2.107, Sinhala 3.000, Tamil 2.004, Telugu 2.005 (stored at the end of `unifont.bin`) | © 2022-2025 [The Noto Project Authors](https://github.com/notofonts) | [SIL Open Font License 1.1](https://openfontlicense.org) |
+| `latin.ttf` | Roboto 2.138 | © 2011 Google Inc. | [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 
 The copyright and license text is also kept inside each font file.
 The terms in `LICENSE` do not apply to these fonts. / `LICENSE` dosyasındaki koşullar bu yazı tipleri için geçerli değildir.
