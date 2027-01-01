@@ -902,7 +902,8 @@ static std::vector<OcrWord> googleVisionExtractWords(const char* jsonBody, size_
 }
 
 static bool isRetryableHttpStatus(long code) {
-    return code == 0 || code == 408 || code == 500 || code == 502 || code == 503 || code == 504;
+    // code == 0 (bağlantı hatası) burada YOK: onu http_client zaten bir kez yeniden dener
+    return code == 408 || code == 500 || code == 502 || code == 503 || code == 504;
 }
 
 static void sleepRetryInterruptibleMs(u64 ms) {
@@ -942,7 +943,7 @@ OcrResult runOcrSpace(NothrowByteBuffer jpegData, const std::string& apiKey,
     OcrResult result;
     if (jpegData.empty()) {
         result.errorMsgTR = "OCR Hatası: Ekran görüntüsü boş";
-        result.errorMsgEN = "OCR Error: Screenshot is empty";
+        result.errorMsgEN = "OCR: Screenshot is empty";
         return result;
     }
 
@@ -981,23 +982,23 @@ OcrResult runOcrSpace(NothrowByteBuffer jpegData, const std::string& apiKey,
     if (!resp.ok()) {
         if (resp.statusCode == 0) {
             result.errorMsgTR = "OCR.Space Hatası: Bağlantı kurulamadı — " + resp.errorStr;
-            result.errorMsgEN = "OCR.Space Error: Could not connect — " + resp.errorStr;
+            result.errorMsgEN = "OCR.space: Could not connect — " + resp.errorStr;
         } else if (resp.statusCode == 408) {
             result.errorMsgTR = "OCR.Space Hatası: İstek zaman aşımına uğradı (HTTP 408) — görüntü çok büyük olabilir";
-            result.errorMsgEN = "OCR.Space Error: Request timed out (HTTP 408) — image might be too large";
+            result.errorMsgEN = "OCR.space: Request timed out (HTTP 408) — the image may be too large";
         } else if (resp.statusCode == 429) {
             UsageTracker::markOcrSpaceExhausted();
             result.errorMsgTR = "OCR.Space Hatası: Günlük istek sınırı doldu (HTTP 429) — ücretsiz plan: günde 500 istek";
-            result.errorMsgEN = "OCR.Space Error: Daily limit reached (HTTP 429) — free plan: 500 requests/day";
+            result.errorMsgEN = "OCR.space: Daily limit reached (HTTP 429)";
         } else if (resp.statusCode == 500) {
             result.errorMsgTR = "OCR.Space Hatası: Sunucu hatası (HTTP 500) — daha sonra tekrar deneyin";
-            result.errorMsgEN = "OCR.Space Error: Server error (HTTP 500) — try again later";
+            result.errorMsgEN = "OCR.space: Server error (HTTP 500) — try again later";
         } else if (resp.statusCode == 503) {
             result.errorMsgTR = "OCR.Space Hatası: Servis geçici olarak kullanılamıyor (HTTP 503)";
-            result.errorMsgEN = "OCR.Space Error: Service unavailable (HTTP 503)";
+            result.errorMsgEN = "OCR.space: Service unavailable (HTTP 503)";
         } else {
             result.errorMsgTR = "OCR.Space Hatası: HTTP " + std::to_string(resp.statusCode);
-            result.errorMsgEN = "OCR.Space Error: HTTP " + std::to_string(resp.statusCode);
+            result.errorMsgEN = "OCR.space: HTTP " + std::to_string(resp.statusCode);
         }
         return result;
     }
@@ -1008,7 +1009,7 @@ OcrResult runOcrSpace(NothrowByteBuffer jpegData, const std::string& apiKey,
         std::string errStr = extractOcrSpaceError(resp.body.c_str());
         if (!errStr.empty()) {
             result.errorMsgTR = "OCR.Space Hatası: " + errStr;
-            result.errorMsgEN = "OCR.Space Error: " + errStr;
+            result.errorMsgEN = "OCR.space: " + errStr;
         } else {
             std::string parsed = trimWhitespace(jsonExtract(resp.body.c_str(), resp.body.size(), "ParsedText"));
             if (!parsed.empty()) {
@@ -1022,7 +1023,7 @@ OcrResult runOcrSpace(NothrowByteBuffer jpegData, const std::string& apiKey,
             } else {
                 result.noText = true;
                 result.errorMsgTR = "OCR.Space: Görüntüde metin bulunamadı";
-                result.errorMsgEN = "OCR.Space: No text found in image";
+                result.errorMsgEN = "OCR.space: No text found in image";
             }
         }
         return result;
@@ -1042,7 +1043,7 @@ OcrResult runGoogleVision(NothrowByteBuffer jpegData,
     OcrResult result;
     if (jpegData.empty() || apiKey.empty()) {
         result.errorMsgTR = "OCR Hatası: JPEG verisi veya Vision API key eksik";
-        result.errorMsgEN = "OCR Error: JPEG data or Vision API key missing";
+        result.errorMsgEN = "Google Vision: API key missing";
         return result;
     }
 
@@ -1070,29 +1071,29 @@ OcrResult runGoogleVision(NothrowByteBuffer jpegData,
     if (!resp.ok()) {
         if (resp.statusCode == 0) {
             result.errorMsgTR = "Google Vision Hatası: Bağlantı kurulamadı — " + resp.errorStr;
-            result.errorMsgEN = "Google Vision Error: Could not connect — " + resp.errorStr;
+            result.errorMsgEN = "Google Vision: Could not connect — " + resp.errorStr;
         } else if (resp.statusCode == 400) {
             result.errorMsgTR = "Google Vision Hatası: Geçersiz istek (HTTP 400) — API key formatı yanlış?";
-            result.errorMsgEN = "Google Vision Error: Invalid request (HTTP 400) — wrong API key format?";
+            result.errorMsgEN = "Google Vision: Invalid request (HTTP 400) — check your API key";
         } else if (resp.statusCode == 401) {
             result.errorMsgTR = "Google Vision Hatası: Kimlik doğrulama başarısız (HTTP 401) — API key geçersiz";
-            result.errorMsgEN = "Google Vision Error: Auth failed (HTTP 401) — API key invalid";
+            result.errorMsgEN = "Google Vision: Invalid API key (HTTP 401)";
         } else if (resp.statusCode == 403) {
             result.errorMsgTR = "Google Vision Hatası: Erişim reddedildi (HTTP 403) — Vision API etkinleştirilmemiş?";
-            result.errorMsgEN = "Google Vision Error: Access denied (HTTP 403) — Vision API not enabled?";
+            result.errorMsgEN = "Google Vision: Access denied (HTTP 403) — is the API enabled?";
         } else if (resp.statusCode == 429) {
             UsageTracker::markVisionExhausted();
             result.errorMsgTR = "Google Vision Hatası: İstek sınırı aşıldı (HTTP 429) — kota doldu";
-            result.errorMsgEN = "Google Vision Error: Request limit exceeded (HTTP 429) — quota reached";
+            result.errorMsgEN = "Google Vision: Request limit exceeded (HTTP 429)";
         } else if (resp.statusCode == 500) {
             result.errorMsgTR = "Google Vision Hatası: Google sunucu hatası (HTTP 500) — daha sonra tekrar deneyin";
-            result.errorMsgEN = "Google Vision Error: Google server error (HTTP 500) — try again later";
+            result.errorMsgEN = "Google Vision: Server error (HTTP 500) — try again later";
         } else if (resp.statusCode == 503) {
             result.errorMsgTR = "Google Vision Hatası: Servis geçici olarak kullanılamıyor (HTTP 503)";
-            result.errorMsgEN = "Google Vision Error: Service unavailable (HTTP 503)";
+            result.errorMsgEN = "Google Vision: Service unavailable (HTTP 503)";
         } else {
             result.errorMsgTR = "Google Vision Hatası: HTTP " + std::to_string(resp.statusCode);
-            result.errorMsgEN = "Google Vision Error: HTTP " + std::to_string(resp.statusCode);
+            result.errorMsgEN = "Google Vision: HTTP " + std::to_string(resp.statusCode);
         }
         return result;
     }
@@ -1108,7 +1109,7 @@ OcrResult runGoogleVision(NothrowByteBuffer jpegData,
         }
         if (!errorField.empty()) {
             result.errorMsgTR = "Google Vision Hatası: " + errorField;
-            result.errorMsgEN = "Google Vision Error: " + errorField;
+            result.errorMsgEN = "Google Vision: " + errorField;
         } else {
             result.noText = true;
             result.errorMsgTR = "Google Vision: Görüntüde metin bulunamadı";

@@ -19,12 +19,23 @@
 #include "logo_data.h"
 #include "help_texts.h"
 #include "flags_imgui.hpp"
+#include "i18n.hpp"
+#include "rtl_shaper.hpp"
+#include "ui_fonts.hpp"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "imstb_truetype.h"
+#pragma GCC diagnostic pop
 #include "web_server.hpp"
+#include "version.hpp"
 #include "qrcodegen.h"
 
 #include "http_client.hpp"
 #include "updater.hpp"
 #include "usage_tracker.hpp"
+#include "bridge_client.hpp"
 #include <cJSON.h>
 
 static std::queue<std::pair<std::string, std::string>> g_configSaveQueue;
@@ -49,17 +60,17 @@ static const char* LANG_NAMES_TR[] = {
     "Türkçe", "Afrikanca", "Almanca", "Amharca", "Arapça", "Arnavutça", "Azerice", "Baskça", "Belarusça", "Bengalce", "Birmanca", "Boşnakça", "Bulgarca", "Cava Dili", "Çekçe", "Çevaca", "Çince", "Danca", "Endonezce", "Ermenice", "Esperanto", "Estonca", "Farsça", "Felemenkçe", "Filipince", "Fince", "Fransızca", "Frizce", "Galiçyaca", "Gallerce", "Güceratça", "Gürcüce", "Haitice", "Hausaca", "Hawaii Dili", "Hırvatça", "Hintçe", "Hmong", "İbranice", "İgbo", "İngilizce", "İrlandaca", "İskoç Gaelcesi", "İspanyolca", "İsveççe", "İtalyanca", "İzlandaca", "Japonca", "Kannada", "Katalanca", "Kazakça", "Kırgızca", "Kmerce", "Korece", "Korsikaca", "Laoca", "Latince", "Lehçe", "Letonca", "Litvanyaca", "Lüksemburgca", "Macarca", "Makedonca", "Malayalam", "Malayca", "Malgaşça", "Maltaca", "Maori", "Marathi", "Moğolca", "Nepalce", "Norveççe", "Özbekçe", "Pencapça", "Peştuca", "Portekizce", "Romence", "Rusça", "Samoaca", "Sebuano", "Sesotho", "Seylanca", "Sırpça", "Sindhi", "Slovakça", "Slovence", "Somalice", "Sundanca", "Svahili", "Şonaca", "Tacikçe", "Tamilce", "Tayca", "Teluguca", "Ukraynaca", "Urduca", "Vietnamca", "Xhosa", "Yidiş", "Yorubaca", "Yunanca", "Zuluca"
 };
 
-static const char* getLangCode(const std::string& uiLang, int idx) {
+static std::string getLangCode(const std::string& uiLang, int idx) {
     if (idx < 0 || idx >= NUM_LANGS) return "";
     return (uiLang == "TR") ? LC_TR[idx] : LC_EN[idx];
 }
-static const char* getLangName(const std::string& uiLang, int idx) {
+static std::string getLangName(const std::string& uiLang, int idx) {
     if (idx < 0 || idx >= NUM_LANGS) return "?";
-    return (uiLang == "TR") ? LANG_NAMES_TR[idx] : LANG_NAMES_EN[idx];
+    return (uiLang == "TR") ? std::string(LANG_NAMES_TR[idx]) : I18n::text(uiLang, LANG_NAMES_EN[idx]);
 }
 
-static bool compareLang(const std::string& a, const char* b) {
-    if (a.length() != strlen(b)) return false;
+static bool compareLang(const std::string& a, const std::string& b) {
+    if (a.length() != b.length()) return false;
     for (size_t i = 0; i < a.length(); i++) {
         if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false;
     }
@@ -67,7 +78,69 @@ static bool compareLang(const std::string& a, const char* b) {
 }
 
 static std::string L(const std::string& uiLang, const char* tr, const char* en) {
-    return (uiLang == "EN") ? en : tr;
+    return (uiLang == "TR") ? std::string(tr) : I18n::text(uiLang, en);
+}
+
+// Her yazı boyunun iki hâli vardır: konsolun yazı tipi ve bütün Latin / Yunan / Kiril harfleri gömülü tipten olanı.
+// Dilin bir harfi konsolda yoksa ikincisi kullanılır; aynı kelimede iki ayrı harf biçimi oluşmaz.
+struct FontPair { ImFont* console = nullptr; ImFont* own = nullptr; };
+static FontPair             g_fontPairs[3];
+static const unsigned char* g_consoleFont = nullptr;
+static stbtt_fontinfo       g_consoleInfo;
+
+static bool consoleHas(uint32_t cp) {
+    static const unsigned wide = !g_consoleFont ? 0u : UiFonts::wideBlocks([](uint32_t c) {
+        int adv = 0, lsb = 0;
+        if (stbtt_FindGlyphIndex(&g_consoleInfo, static_cast<int>(c))) stbtt_GetCodepointHMetrics(&g_consoleInfo, static_cast<int>(c), &adv, &lsb);
+        return adv;
+    });
+    return !g_consoleFont || (!UiFonts::inWideBlock(cp, wide) && stbtt_FindGlyphIndex(&g_consoleInfo, static_cast<int>(cp)) != 0);
+}
+
+// Başka dildeki tek bir metin için (dil listesindeki adlar) doğru yazı tipi
+static ImFont* fontFor(ImFont* font, const std::string& text) {
+    if (!UiFonts::needsAlphabet(text.data(), text.data() + text.size(), consoleHas)) return font;
+    for (const FontPair& p : g_fontPairs) if (p.console == font && p.own) return p.own;
+    return font;
+}
+
+// Çevrilmiş metin ayrılan genişliğe sığmıyorsa küçültülmüş punto
+static float fitPx(ImFont* font, float px, float maxW, const std::string& text) {
+    const float w = font->CalcTextSizeA(px, FLT_MAX, 0.0f, text.c_str()).x;
+    return (w > maxW && w > 1.0f) ? std::max(px * 0.6f, px * maxW / w) : px;
+}
+
+// ImGui boşluksuz uzun metni harf ortasından bölebilir: bölme yeri Tayca hecenin başına çekilir
+static const char* syllableStart(const char* b, const char* w, const char* e) {
+    const auto at = [](const char* p) { std::vector<uint32_t> v; RtlShaper::decodeUtf8(std::string(p, 3), v); return v.empty() ? 0u : v[0]; };
+    const auto thai = [](const char* p) { return static_cast<unsigned char>(p[0]) == 0xE0 && (static_cast<unsigned char>(p[1]) & 0xFE) == 0xB8; };
+    for (const char* p = w; p - b >= 6 && e - p >= 3 && thai(p) && thai(p - 3); p -= 3)
+        if (!RtlShaper::staysWithPrevious(at(p - 3), at(p), e - p >= 6 && thai(p + 3) ? at(p + 3) : 0)) return p;
+    return w;
+}
+
+// Arapça / Farsça / Hintçe / Tayca metni ImGui çizmeden önce satırlara böler ve harf sırasını düzenler
+static bool shapeForImGui(ImFont* font, float size, float wrap, const char* b, const char* e, std::string& out) {
+    bool need = false;
+    for (const char* p = b; p < e && !need; ++p) {
+        const unsigned char c = static_cast<unsigned char>(*p);
+        need = (c >= 0xD7 && c <= 0xDB) || (c == 0xE0 && p + 1 < e && ((static_cast<unsigned char>(p[1]) & 0xFE) == 0xA4 || (static_cast<unsigned char>(p[1]) & 0xFE) == 0xB8));
+    }
+    if (!need) return false;
+    out.clear();
+    while (b < e) {
+        const char* nl = static_cast<const char*>(memchr(b, '\n', static_cast<size_t>(e - b)));
+        const char* end = nl ? nl : e;
+        if (wrap > 0.0f) {
+            const char* w = font->CalcWordWrapPosition(size, b, end, wrap);
+            if (w > b && w < end) { end = syllableStart(b, w, end); nl = nullptr; }
+        }
+        out += RtlShaper::shapeLineForDisplay(std::string(b, end));
+        b = nl ? end + 1 : end;
+        while (!nl && b < e && *b == ' ') ++b;
+        if (b < e) out += '\n';
+    }
+    return true;
 }
 
 // -------------------------------------------------------
@@ -119,7 +192,7 @@ static std::string formatButtonMask(u64 mask, const std::string& uiLang) {
     for (const auto& d : kHotkeyBits) {
         if (mask & d.bit) {
             if (!out.empty()) out += " + ";
-            out += (uiLang == "EN") ? d.labelEN : d.labelTR;
+            out += L(uiLang, d.labelTR, d.labelEN);
         }
     }
     return out;
@@ -213,17 +286,21 @@ static std::string formatHotkeyDisplay(const std::string& hk, const std::string&
     if (hk == "l_r_y")     return "L + R + Y";
     if (hk == "zl_zr_y")   return "ZL + ZR + Y";
     if (hk == "l_r_minus") return "L + R + [-]";
-    if (hk == "zl_dup")    return L(uiLang, u8"ZL + Yukarı", u8"ZL + Up");
+    if (hk == "zl_dup")    return "ZL + " + L(uiLang, u8"Yukarı", u8"Up");
     if (hk == "l_r")       return "L + R";
     if (hk == "l_zr")      return "L + ZR";
     if (hk == "zl_zr")     return "ZL + ZR";
     return "L3 + R3";
 }
 
-static std::string formatModeDisplay(const std::string& m, const std::string& uiLang) {
-    if (m == "region")  return L(uiLang, u8"Seçili Alan", u8"Selected Area");
-    if (m == "classic") return L(uiLang, u8"Klasik Liste", u8"Classic List");
-    return L(uiLang, u8"Tam Ekran", u8"Full Screen");
+static std::string formatOverlayStyleDisplay(const std::string& s, const std::string& uiLang) {
+    return s == "classic" ? L(uiLang, u8"Özel Renk", u8"Custom Color") : L(uiLang, u8"Sinema", u8"Cinema");
+}
+
+static std::string formatModeDisplay(const AppConfig& cfg) {
+    if (cfg.translateMode == "region")  return L(cfg.uiLang, u8"Seçili Alan", u8"Selected Area");
+    if (cfg.translateMode == "classic") return L(cfg.uiLang, u8"Klasik Liste", u8"Classic List");
+    return L(cfg.uiLang, u8"Tam Ekran", u8"Full Screen");
 }
 
 static std::string formatBoxColorDisplay(const std::string& c, const std::string& uiLang) {
@@ -236,9 +313,10 @@ static std::string formatBoxColorDisplay(const std::string& c, const std::string
 }
 
 static std::string formatTextColorDisplay(const std::string& c, const std::string& uiLang) {
+    if (c == "auto")   return L(uiLang, u8"Otomatik", u8"Auto");
     if (c == "yellow") return L(uiLang, u8"Sarı", u8"Yellow");
-    if (c == "cyan")   return L(uiLang, u8"Açık Mavi", u8"Cyan");
-    if (c == "green")  return L(uiLang, u8"Açık Yeşil", u8"Light Green");
+    if (c == "cyan")   return L(uiLang, u8"Mavi", u8"Blue");
+    if (c == "green")  return L(uiLang, u8"Yeşil", u8"Green");
     if (c == "black")  return L(uiLang, u8"Siyah", u8"Black");
     return L(uiLang, u8"Beyaz", u8"White");
 }
@@ -250,7 +328,14 @@ static std::string formatFontScaleDisplay(const std::string& s, const std::strin
     return L(uiLang, u8"Otomatik", u8"Auto");
 }
 
+static std::string formatBoxPadDisplay(const std::string& s, const std::string& uiLang) {
+    if (s == "compact") return L(uiLang, u8"Sıkı", u8"Compact");
+    if (s == "large")   return L(uiLang, u8"Geniş", u8"Large");
+    return L(uiLang, u8"Normal", u8"Normal");
+}
+
 static ImU32 colorSwatchU32(const std::string& name, bool isBox, uint8_t alpha = 255) {
+    if (name == "auto")   return IM_COL32(190, 210, 230, alpha);
     if (name == "navy")   return IM_COL32(18, 36, 76, alpha);
     if (name == "slate")  return IM_COL32(52, 62, 78, alpha);
     if (name == "purple") return IM_COL32(62, 24, 88, alpha);
@@ -712,7 +797,7 @@ int main(int argc, char* argv[]) {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
 
-    SDL_Window* win = SDL_CreateWindow("TranslateNX V2.0.0",
+    SDL_Window* win = SDL_CreateWindow("TranslateNX V" TNX_VERSION,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         1280, 720,
         SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -730,38 +815,60 @@ int main(int argc, char* argv[]) {
     io.IniFilename = nullptr; // Sabit 1280x720 arayüz -> SD kartta gereksiz imgui.ini oluşturma
 
     // --- 3 KATMANLI TİPOGRAFİ (BODY 21px, TITLE 28px, SMALL 17px) ---
-    PlFontData fntStd{}, fntChs{}, fntKor{};
+    PlFontData fntStd{};
     ImFont* fontBody  = nullptr;
     ImFont* fontTitle = nullptr;
     ImFont* fontSmall = nullptr;
 
-    static const ImWchar ext_ranges[] = { 0x0100, 0x04FF, 0 };
-    if (R_SUCCEEDED(plGetSharedFontByType(&fntStd, PlSharedFontType_Standard)) && fntStd.address) {
-        ImFontConfig fcBody;
-        fcBody.FontDataOwnedByAtlas = false;
-        fontBody = io.Fonts->AddFontFromMemoryTTF(fntStd.address, fntStd.size, 21.0f, &fcBody, io.Fonts->GetGlyphRangesDefault());
-        fcBody.MergeMode = true;
-        io.Fonts->AddFontFromMemoryTTF(fntStd.address, fntStd.size, 21.0f, &fcBody, ext_ranges);
-        io.Fonts->AddFontFromMemoryTTF(fntStd.address, fntStd.size, 21.0f, &fcBody, io.Fonts->GetGlyphRangesJapanese());
-        if (R_SUCCEEDED(plGetSharedFontByType(&fntChs, PlSharedFontType_ChineseSimplified)) && fntChs.address) {
-            io.Fonts->AddFontFromMemoryTTF(fntChs.address, fntChs.size, 21.0f, &fcBody, io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
-        }
-        if (R_SUCCEEDED(plGetSharedFontByType(&fntKor, PlSharedFontType_KO)) && fntKor.address) {
-            io.Fonts->AddFontFromMemoryTTF(fntKor.address, fntKor.size, 21.0f, &fcBody, io.Fonts->GetGlyphRangesKorean());
-        }
-
-        ImFontConfig fcTitle;
-        fcTitle.FontDataOwnedByAtlas = false;
-        fontTitle = io.Fonts->AddFontFromMemoryTTF(fntStd.address, fntStd.size, 28.0f, &fcTitle, io.Fonts->GetGlyphRangesDefault());
-        fcTitle.MergeMode = true;
-        io.Fonts->AddFontFromMemoryTTF(fntStd.address, fntStd.size, 28.0f, &fcTitle, ext_ranges);
-
-        ImFontConfig fcSmall;
-        fcSmall.FontDataOwnedByAtlas = false;
-        fontSmall = io.Fonts->AddFontFromMemoryTTF(fntStd.address, fntStd.size, 17.0f, &fcSmall, io.Fonts->GetGlyphRangesDefault());
-        fcSmall.MergeMode = true;
-        io.Fonts->AddFontFromMemoryTTF(fntStd.address, fntStd.size, 17.0f, &fcSmall, ext_ranges);
+    // Harfler istendikçe çizilir (ImGui 1.92 dinamik atlas): bir yazı tipinde olmayan harf sıradakinden alınır
+    if (R_SUCCEEDED(plGetSharedFontByType(&fntStd, PlSharedFontType_Standard)) && fntStd.address &&
+        stbtt_InitFont(&g_consoleInfo, static_cast<const unsigned char*>(fntStd.address), 0)) {
+        g_consoleFont = static_cast<const unsigned char*>(fntStd.address);
+        // Arapça, Tayca, Hintçe hep gömülü tipten; "own" hâlinde Latin / Yunan / Kiril harfleri, rakam ve noktalama da
+        static const ImWchar kScripts[]  = {0x0600, 0x077F, 0x0900, 0x097F, 0x0E00, 0x0E7F, 0xF400, 0xF63F, 0xF700, 0xF8FF, 0xFB50, 0xFDFF, 0xFE70, 0xFEFC, 0};
+        static const ImWchar kAlphabet[] = {0x0021, 0x052F, 0x0600, 0x077F, 0x0900, 0x097F, 0x0E00, 0x0E7F, 0x1E00, 0x1EFF, 0x2010, 0x2044,
+                                            0xF400, 0xF63F, 0xF700, 0xF8FF, 0xFB50, 0xFDFF, 0xFE70, 0xFEFC, 0};
+        const auto capHeight = [](const stbtt_fontinfo* f) {
+            int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            return stbtt_GetCodepointBox(f, 'H', &x0, &y0, &x1, &y1) && y1 > 0 ? static_cast<float>(y1) : 0.0f;
+        };
+        const float cap = capHeight(&g_consoleInfo) * stbtt_ScaleForPixelHeight(&g_consoleInfo, 1.0f);
+        const auto build = [&](float px, bool alphabet) -> ImFont* {
+            ImFontConfig fc;
+            fc.FontDataOwnedByAtlas = false;
+            fc.GlyphExcludeRanges   = alphabet ? kAlphabet : kScripts;
+            ImFont* font = io.Fonts->AddFontFromMemoryTTF(fntStd.address, fntStd.size, px, &fc);
+            fc.MergeMode = true;
+            ImFontConfig own = fc;
+            own.GlyphExcludeRanges = nullptr;
+            for (int id = 0; id < UiFonts::kCount; ++id) {
+                const unsigned char* data = UiFonts::data(id);
+                stbtt_fontinfo info;
+                if (!data || !stbtt_InitFont(&info, data, 0)) continue;
+                // Büyük harf boyu konsolun yazı tipiyle aynı olsun; diğer yazılar da aynı orana göre büyür
+                const float h     = id == UiFonts::Latin ? capHeight(&info) : 0.0f;
+                const float scale = h > 0.0f && cap > 0.0f ? cap / h
+                                  : stbtt_ScaleForMappingEmToPixels(&info, 1.0f) * (cap > 0.0f ? cap / 0.72f : 1.0f);
+                io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data), static_cast<int>(UiFonts::kFonts[id].size),
+                                               px * scale / stbtt_ScaleForPixelHeight(&info, 1.0f), &own);
+            }
+            for (PlSharedFontType t : {PlSharedFontType_ChineseSimplified, PlSharedFontType_ExtChineseSimplified,
+                                       PlSharedFontType_ChineseTraditional, PlSharedFontType_KO}) {
+                PlFontData fd{};
+                if (R_SUCCEEDED(plGetSharedFontByType(&fd, t)) && fd.address) {
+                    io.Fonts->AddFontFromMemoryTTF(fd.address, fd.size, px, &fc);
+                }
+            }
+            return font;
+        };
+        const float sizes[3] = {21.0f, 28.0f, 17.0f};
+        for (int i = 0; i < 3; ++i) g_fontPairs[i].console = build(sizes[i], false);
+        for (int i = 0; i < 3; ++i) g_fontPairs[i].own     = build(sizes[i], true);
+        fontBody  = g_fontPairs[0].console;
+        fontTitle = g_fontPairs[1].console;
+        fontSmall = g_fontPairs[2].console;
     }
+    GImTextShaper = shapeForImGui;
     if (!fontBody)  fontBody  = io.Fonts->AddFontDefault();
     if (!fontTitle) fontTitle = fontBody;
     if (!fontSmall) fontSmall = fontBody;
@@ -791,7 +898,7 @@ int main(int argc, char* argv[]) {
 
     AppConfig cfg;
     LoadConfig(cfg);
-    if (cfg.uiLang.empty()) cfg.uiLang = "EN";
+    if (!I18n::isSupported(cfg.uiLang)) cfg.uiLang = "EN";
     UsageTracker::syncApiKeys(cfg.ocrApiKey, cfg.visionApiKey, cfg.googleTransApiKey, cfg.deeplApiKey);
 
     NetState net;
@@ -859,13 +966,14 @@ int main(int argc, char* argv[]) {
     Uint32 wifiToastUntil  = 0;
 
     auto itemCount = [&]() -> int {
-        if (tab == 0) return 5;  // Wi-Fi Hero + 4 API Keys
-        if (tab == 1) return 11; // 11 Settings
+        if (tab == 0) return 5; // Wi-Fi Hero + 4 API Keys
+        if (tab == 1) return (cfg.bridgeEnabled ? 2 : 3) + 2 + 7 + 2; // Card1 + Card2(2) + Card3(7) + Card4(2)
         return 0;
     };
 
     bool showWebModal    = false;
     bool showLangModal   = false;
+    bool langModalUi     = false; // true: arayüz dili, false: hedef dil
     bool showHotkeyModal = false;
     bool hotkeyCaptureMode = false;
     int  langModalFocus   = 0;
@@ -1074,6 +1182,18 @@ int main(int argc, char* argv[]) {
 
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
+        if (g_fontPairs[0].own) { // arayüz dili konsolun yazı tipine sığmıyorsa bütün metin gömülü alfabeyle
+            static std::string fontLang;
+            static bool        ownFont = false;
+            if (fontLang != cfg.uiLang) {
+                fontLang = cfg.uiLang;
+                ownFont  = UiFonts::languageNeedsAlphabet(fontLang, consoleHas);
+            }
+            fontBody  = ownFont ? g_fontPairs[0].own : g_fontPairs[0].console;
+            fontTitle = ownFont ? g_fontPairs[1].own : g_fontPairs[1].console;
+            fontSmall = ownFont ? g_fontPairs[2].own : g_fontPairs[2].console;
+            io.FontDefault = fontBody;
+        }
         ImGui::NewFrame();
 
         ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -1111,7 +1231,7 @@ int main(int argc, char* argv[]) {
                 L(cfg.uiLang, u8"API Anahtarları",   u8"API Keys"),
                 L(cfg.uiLang, u8"Ayarlar",           u8"Settings"),
                 L(cfg.uiLang, u8"Güncelleme",        u8"Updates"),
-                L(cfg.uiLang, u8"Rehber & Yardım",   u8"Guide & Help"),
+                L(cfg.uiLang, u8"Rehber & Yardım",   u8"Help"),
                 L(cfg.uiLang, u8"İletişim & Destek", u8"Contact & Support")
             };
             float ty = ly + lh + 12.0f;
@@ -1139,8 +1259,9 @@ int main(int argc, char* argv[]) {
                               : ((i == 2 && hasNewUpdate) ? IM_COL32(72, 255, 138, 255) : IM_COL32(122, 142, 170, 255));
                 ImU32 textCol = active ? IM_COL32(248, 252, 255, 255) : IM_COL32(150, 168, 194, 255);
                 DrawNavIcon(rdl, i, {tx + 24.0f, ty + th * 0.5f}, iconCol);
-                ImVec2 lsz = fontBody->CalcTextSizeA(20.0f, FLT_MAX, 0.0f, tabLabels[i].c_str());
-                rdl->AddText(fontBody, 20.0f, {tx + 46.0f, ty + (th - lsz.y) * 0.5f}, textCol, tabLabels[i].c_str());
+                const float tabPx = fitPx(fontBody, 20.0f, tw - 54.0f - ((i == 2 && hasNewUpdate) ? 62.0f : 0.0f), tabLabels[i]);
+                ImVec2 lsz = fontBody->CalcTextSizeA(tabPx, FLT_MAX, 0.0f, tabLabels[i].c_str());
+                rdl->AddText(fontBody, tabPx, {tx + 46.0f, ty + (th - lsz.y) * 0.5f}, textCol, tabLabels[i].c_str());
 
                 // Güncelleme varsa sekmede parlayan neon yeşil rozet!
                 if (i == 2 && hasNewUpdate) {
@@ -1162,7 +1283,7 @@ int main(int argc, char* argv[]) {
             rdl->AddRect({sx, sy}, {sx + sw, sy + sh}, IM_COL32(30, 58, 92, 180), 10.0f, 0, 1.0f);
             rdl->AddRectFilled({sx, sy + 8.0f}, {sx + 3.5f, sy + sh - 8.0f}, IM_COL32(0, 230, 225, 235), 2.0f);
 
-            std::string activeLbl = L(cfg.uiLang, u8"AKTİF MOTOR", u8"ACTIVE ENGINE");
+            std::string activeLbl = L(cfg.uiLang, u8"AKTİF MOTOR", u8"Active");
             rdl->AddText(fontSmall, 14.0f, {sx + 14.0f, sy + 9.0f}, IM_COL32(105, 138, 175, 255), activeLbl.c_str());
 
             std::string ocrShort = (cfg.ocrApi == "vision") ? "Vision" : "OCR.s";
@@ -1184,7 +1305,7 @@ int main(int argc, char* argv[]) {
                 L(cfg.uiLang, u8"API Anahtarları",   u8"API Keys"),
                 L(cfg.uiLang, u8"Ayarlar",           u8"Settings"),
                 L(cfg.uiLang, u8"Güncelleme",        u8"Updates"),
-                L(cfg.uiLang, u8"Rehber & Yardım",   u8"Guide & Help"),
+                L(cfg.uiLang, u8"Rehber & Yardım",   u8"Help"),
                 L(cfg.uiLang, u8"İletişim & Destek", u8"Contact & Support")
             };
             rdl->AddText(fontTitle, 28.0f, {cx, 18.0f}, IM_COL32(246, 251, 255, 255), titles[tab].c_str());
@@ -1200,7 +1321,7 @@ int main(int argc, char* argv[]) {
                 rdl->AddText(fontSmall, 17.0f, {bx + 14.0f, by + (bh - tsz.y) * 0.5f},
                              IM_COL32(140, 255, 190, 255), toast.c_str());
             } else if (hasNewUpdate && tab != 2) {
-                std::string upBanner = L(cfg.uiLang, u8"Güncelleme Var: V", u8"Update Ready: V") +
+                std::string upBanner = L(cfg.uiLang, u8"Güncelleme Var: V", u8"New update available!  V") +
                                        relSnap.latestVersion + L(cfg.uiLang, u8"  — Güncelle >", u8"  — Update >");
                 ImVec2 usz = fontSmall->CalcTextSizeA(16.5f, FLT_MAX, 0.0f, upBanner.c_str());
                 float bw = usz.x + 30.0f, bh = 34.0f;
@@ -1234,7 +1355,7 @@ int main(int argc, char* argv[]) {
                 rdl->AddRect({bx, by}, {bx + bw, by + bh}, br, 16.0f, 0, 1.2f);
                 rdl->AddText(fontSmall, 17.0f, {bx + 14.0f, by + (bh - bsz.y) * 0.5f}, tc, badge.c_str());
             } else if (tab == 1) {
-                std::string pill = formatModeDisplay(cfg.translateMode, cfg.uiLang) + "  ·  " + formatHotkeyDisplay(cfg.quickHotkey, cfg.uiLang);
+                std::string pill = formatModeDisplay(cfg) + "  ·  " + formatHotkeyDisplay(cfg.quickHotkey, cfg.uiLang);
                 ImVec2 bsz = fontSmall->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, pill.c_str());
                 float bw = bsz.x + 28.0f, bh = 32.0f;
                 float bx = cx + cw - bw, by = 16.0f;
@@ -1249,7 +1370,7 @@ int main(int argc, char* argv[]) {
                 IM_COL32(30, 56, 92, 60), IM_COL32(0, 215, 220, 180));
         }
 
-        // ─── WI-FI / QR MODAL (ŞİFRESİZ TEMİZ ADRES: http://IP:8080) ───────
+        // ─── WI-FI / QR MODAL (http://IP:8080 + ekranda gösterilen 6 haneli kod) ───────
         if (showWebModal) ImGui::OpenPopup("Web Server");
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(ImVec2(W, H));
@@ -1265,7 +1386,9 @@ int main(int argc, char* argv[]) {
 
             std::string ip  = WebServer::GetLocalIP();
             std::string url = "http://" + ip + ":8080";
-            if (!dynQrTex) dynQrTex = GenerateQRTexture(ren, url);
+            const std::string pin = WebServer::GetPin();
+            if (!dynQrTex) dynQrTex = GenerateQRTexture(ren, url + "/?k=" + pin);
+            url += L(cfg.uiLang, "   Kod: ", "   Code: ") + pin;
 
             ImDrawList* wdl = ImGui::GetWindowDrawList();
             wdl->AddRectFilledMultiColor({0, 0}, {W, H},
@@ -1278,19 +1401,19 @@ int main(int argc, char* argv[]) {
             wdl->AddRect({cardX, cardY}, {cardX + cardW, cardY + cardH}, IM_COL32(0, 215, 225, 170), 16.0f, 0, 1.5f);
 
             float y = cardY + 26.0f;
-            std::string titleTxt = L(cfg.uiLang, u8"Wi-Fi Paneli Aktif", u8"Wi-Fi Dashboard Active");
+            std::string titleTxt = L(cfg.uiLang, u8"Wi-Fi Paneli Aktif", u8"Edit from a phone or PC over Wi-Fi");
             ImVec2 tsz = fontTitle->CalcTextSizeA(28.0f, FLT_MAX, 0.0f, titleTxt.c_str());
             wdl->AddText(fontTitle, 28.0f, {(W - tsz.x) * 0.5f, y}, IM_COL32(0, 244, 236, 255), titleTxt.c_str());
             y += tsz.y + 8.0f;
 
             std::string subTxt = L(cfg.uiLang,
-                u8"Aynı Wi-Fi ağındaki telefon veya PC'den QR okut ya da adresi aç:",
-                u8"Scan QR or open this address from your phone or PC on the same Wi-Fi:");
+                u8"Aynı Wi-Fi ağındaki telefon veya PC'den QR okut ya da adresi açıp kodu gir:",
+                u8"Scan the QR, or open this address on the same Wi-Fi and enter the code:");
             ImVec2 ssz = fontSmall->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, subTxt.c_str());
             wdl->AddText(fontSmall, 17.0f, {(W - ssz.x) * 0.5f, y}, IM_COL32(158, 180, 208, 255), subTxt.c_str());
             y += ssz.y + 18.0f;
 
-            const float uboxW = 460.0f, uboxH = 48.0f;
+            const float uboxW = 560.0f, uboxH = 48.0f;
             const float uboxX = (W - uboxW) * 0.5f;
             wdl->AddRectFilled({uboxX, y}, {uboxX + uboxW, y + uboxH}, IM_COL32(7, 13, 26, 255), 10.0f);
             wdl->AddRect({uboxX, y}, {uboxX + uboxW, y + uboxH}, IM_COL32(0, 224, 232, 210), 10.0f, 0, 1.5f);
@@ -1312,12 +1435,12 @@ int main(int argc, char* argv[]) {
             }
 
             if (now < wifiToastUntil) {
-                std::string okTxt = L(cfg.uiLang, u8"Değişiklikler Switch'e anında kaydedildi!", u8"Changes saved immediately on Switch!");
+                std::string okTxt = L(cfg.uiLang, u8"Değişiklikler Switch'e anında kaydedildi!", u8"Changes apply immediately on the Switch.");
                 ImVec2 osz = fontSmall->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, okTxt.c_str());
                 wdl->AddText(fontSmall, 17.0f, {(W - osz.x) * 0.5f, y - 6.0f},
                              IM_COL32(72, 242, 148, 255), okTxt.c_str());
             } else {
-                std::string tipTxt = L(cfg.uiLang, u8"Kaydettiğinde ayarlar anında Switch'te güncellenir.", u8"Saved changes update immediately on Switch.");
+                std::string tipTxt = L(cfg.uiLang, u8"Kaydettiğinde ayarlar anında Switch'te güncellenir.", u8"Changes apply immediately on the Switch.");
                 ImVec2 osz = fontSmall->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, tipTxt.c_str());
                 wdl->AddText(fontSmall, 17.0f, {(W - osz.x) * 0.5f, y - 6.0f},
                              IM_COL32(122, 148, 178, 255), tipTxt.c_str());
@@ -1330,7 +1453,7 @@ int main(int argc, char* argv[]) {
             ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.08f, 0.38f, 0.64f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.12f, 0.52f, 0.82f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.08f, 0.45f, 0.72f, 1.0f));
-            bool closePressed = ImGui::Button(L(cfg.uiLang, u8"[B]  Paneli Kapat", u8"[B]  Close Dashboard").c_str(), {bw, bh});
+            bool closePressed = ImGui::Button(L(cfg.uiLang, u8"[B]  Paneli Kapat", u8"[B]  Close").c_str(), {bw, bh});
             ImGui::PopStyleColor(3);
 
             if (closePressed || btn_b_pressed) {
@@ -1407,7 +1530,7 @@ int main(int argc, char* argv[]) {
                              IM_COL32(0, 244, 236, 255), cTitle.c_str());
 
                 std::string inst1 = L(cfg.uiLang, u8"İstediğin 2 veya 3 tuşa aynı anda bas", u8"Hold any 2 or 3 buttons together");
-                std::string inst2 = L(cfg.uiLang, u8"Kaydetmek için ~0.5 sn basılı tut", u8"Hold steady for ~0.5s to save");
+                std::string inst2 = L(cfg.uiLang, u8"Kaydetmek için ~0.5 sn basılı tut", u8"Hold for ~0.5s to save");
                 ImVec2 i1s = fontBody->CalcTextSizeA(20.0f, FLT_MAX, 0.0f, inst1.c_str());
                 ImVec2 i2s = fontSmall->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, inst2.c_str());
                 mdl->AddText(fontBody, 20.0f, {mpos.x + (560.0f - i1s.x) * 0.5f, mpos.y + 84.0f},
@@ -1449,7 +1572,7 @@ int main(int argc, char* argv[]) {
                     note = L(cfg.uiLang, u8"UltraHand açma kısayolu ile çakışıyor!", u8"Conflicts with UltraHand combo!");
                     noteCol = IM_COL32(255, 86, 86, 255);
                 } else if (countButtonBits(hkLastMask) == 1) {
-                    note = L(cfg.uiLang, u8"En az 2 tuş seçmelisin (tek tuş oyunu bozar)", u8"Select at least 2 buttons together");
+                    note = L(cfg.uiLang, u8"En az 2 tuş seçmelisin (tek tuş oyunu bozar)", u8"Select at least 2 buttons");
                     noteCol = IM_COL32(255, 206, 54, 255);
                 } else {
                     note = L(cfg.uiLang, u8"İptal için tek başına [B]'ye basıp bırak", u8"Tap [B] alone to cancel");
@@ -1519,7 +1642,7 @@ int main(int argc, char* argv[]) {
                     }
 
                     if (i == 0) {
-                        std::string lbl = L(cfg.uiLang, u8"+ Özel Kısayol Belirle (2-3 Tuş Kaydet)", u8"+ Record Custom Hotkey (2-3 Buttons)");
+                        std::string lbl = L(cfg.uiLang, u8"+ Özel Kısayol Belirle (2-3 Tuş Kaydet)", u8"+ Record Custom Hotkey");
                         ImVec2 lsz = fontBody->CalcTextSizeA(19.5f, FLT_MAX, 0.0f, lbl.c_str());
                         mdl->AddText(fontBody, 19.5f, {rx + 16.0f, ry + (rh - lsz.y) * 0.5f}, IM_COL32(132, 255, 182, 255), lbl.c_str());
                         if (isCurCustom) {
@@ -1649,7 +1772,7 @@ int main(int argc, char* argv[]) {
                 dl->AddCircle({p.x + 42.0f, p.y + h * 0.5f}, 21.0f, IM_COL32(0, 235, 215, 165), 24, 1.4f);
                 DrawWifiIcon(dl, {p.x + 42.0f, p.y + h * 0.5f - 1.0f}, IM_COL32(0, 248, 234, 255));
 
-                std::string wt = L(cfg.uiLang, u8"Telefon / PC'den Wi-Fi ile Düzenle (QR)", u8"Edit via Wi-Fi / QR from Phone or PC");
+                std::string wt = L(cfg.uiLang, u8"Telefon / PC'den Wi-Fi ile Düzenle (QR)", u8"Edit from a phone or PC over Wi-Fi");
                 ImVec2 wts = fontBody->CalcTextSizeA(21.0f, FLT_MAX, 0.0f, wt.c_str());
                 dl->AddText(fontBody, 21.0f, {p.x + 78.0f, p.y + (h - wts.y) * 0.5f}, IM_COL32(246, 252, 255, 255), wt.c_str());
 
@@ -1727,7 +1850,7 @@ int main(int argc, char* argv[]) {
 
                     dl->AddText(fontBody, 19.5f, {rx + 14.0f, ry + 4.0f}, IM_COL32(242, 248, 255, 255), items[i].name);
                     std::string hint = L(cfg.uiLang, items[i].hintTR, items[i].hintEN);
-                    dl->AddText(fontSmall, 14.5f, {rx + 14.0f, ry + 26.0f}, IM_COL32(126, 150, 180, 255), hint.c_str());
+                    dl->AddText(fontSmall, fitPx(fontSmall, 14.5f, 264.0f, hint), {rx + 14.0f, ry + 26.0f}, IM_COL32(126, 150, 180, 255), hint.c_str());
 
                     // Canlı Test Durum Rozeti (Aktif / Pasif / Test... / Boş)
                     const bool hasKey = !items[i].val->empty();
@@ -1739,7 +1862,7 @@ int main(int argc, char* argv[]) {
                     if (!hasKey || pst == ProbeState::Empty) {
                         stTxt = L(cfg.uiLang, u8"Boş", u8"Empty");
                     } else if (pst == ProbeState::Testing || pst == ProbeState::Pending) {
-                        stTxt = L(cfg.uiLang, u8"Test...", u8"Test...");
+                        stTxt = L(cfg.uiLang, u8"Testing...", u8"Testing...");
                         stBg = IM_COL32(10, 52, 72, 235);
                         stBr = IM_COL32(0, 224, 238, 220);
                         stTc = IM_COL32(120, 244, 255, 255);
@@ -1755,12 +1878,13 @@ int main(int argc, char* argv[]) {
                         stTc = IM_COL32(255, 146, 150, 255);
                     }
 
-                    ImVec2 ssz = fontSmall->CalcTextSizeA(15.5f, FLT_MAX, 0.0f, stTxt.c_str());
+                    const float stPx = fitPx(fontSmall, 15.5f, 78.0f, stTxt);
+                    ImVec2 ssz = fontSmall->CalcTextSizeA(stPx, FLT_MAX, 0.0f, stTxt.c_str());
                     float stW = std::max(78.0f, ssz.x + 20.0f), stH = 26.0f;
                     float stX = rx + 286.0f, stY = ry + (rowH - 6.0f - stH) * 0.5f;
                     dl->AddRectFilled({stX, stY}, {stX + stW, stY + stH}, stBg, 13.0f);
                     dl->AddRect({stX, stY}, {stX + stW, stY + stH}, stBr, 13.0f, 0, 1.1f);
-                    dl->AddText(fontSmall, 15.5f, {stX + (stW - ssz.x) * 0.5f, stY + (stH - ssz.y) * 0.5f}, stTc, stTxt.c_str());
+                    dl->AddText(fontSmall, stPx, {stX + (stW - ssz.x) * 0.5f, stY + (stH - ssz.y) * 0.5f}, stTc, stTxt.c_str());
 
                     // Anahtar kutusu
                     float boxX = rx + 392.0f;
@@ -1772,8 +1896,9 @@ int main(int argc, char* argv[]) {
                                 isFoc ? IM_COL32(0, 225, 232, 210) : IM_COL32(36, 54, 80, 180), 7.0f, 0, 1.1f);
                     std::string disp = hasKey ? maskKeyPreview(*items[i].val)
                                               : L(cfg.uiLang, u8"Düzenlemek için [A]", u8"Press [A] to edit");
-                    ImVec2 dsz = fontSmall->CalcTextSizeA(16.5f, FLT_MAX, 0.0f, disp.c_str());
-                    dl->AddText(fontSmall, 16.5f, {boxX + 12.0f, boxY + (boxH - dsz.y) * 0.5f},
+                    const float dPx = fitPx(fontSmall, 16.5f, boxW - 20.0f, disp);
+                    ImVec2 dsz = fontSmall->CalcTextSizeA(dPx, FLT_MAX, 0.0f, disp.c_str());
+                    dl->AddText(fontSmall, dPx, {boxX + 12.0f, boxY + (boxH - dsz.y) * 0.5f},
                                 hasKey ? IM_COL32(215, 238, 255, 255) : IM_COL32(110, 132, 160, 220), disp.c_str());
 
                     if (clicked || (isFoc && !anyModal && btn_a_pressed)) {
@@ -1793,9 +1918,9 @@ int main(int argc, char* argv[]) {
                 ImGui::Dummy({innerW, 10.0f});
             };
 
-            drawKeyGroup(L(cfg.uiLang, u8"OCR SERVİSLERİ (METİN OKUMA)", u8"OCR SERVICES (TEXT RECOGNITION)"),
+            drawKeyGroup(L(cfg.uiLang, u8"OCR SERVİSLERİ (METİN OKUMA)", u8"OCR"),
                          IM_COL32(255, 198, 48, 255), ocrItems, 2, 1);
-            drawKeyGroup(L(cfg.uiLang, u8"ÇEVİRİ SERVİSLERİ (TRANSLATION)", u8"TRANSLATION SERVICES"),
+            drawKeyGroup(L(cfg.uiLang, u8"ÇEVİRİ SERVİSLERİ (TRANSLATION)", u8"Translation"),
                          IM_COL32(0, 232, 228, 255), trItems, 2, 3);
 
             // 3) Kalan API Kotaları Panosu (Overlay ApiKeysGui ile birebir — usage.ini ile senkron!)
@@ -1810,7 +1935,7 @@ int main(int argc, char* argv[]) {
                 dl->AddRect(qp, {qp.x + innerW, qp.y + cardH}, IM_COL32(32, 74, 106, 200), 12.0f, 0, 1.1f);
                 dl->AddRectFilled({qp.x, qp.y + 8.0f}, {qp.x + 4.0f, qp.y + cardH - 8.0f}, IM_COL32(52, 232, 148, 255), 2.0f);
 
-                std::string qTitle = L(cfg.uiLang, u8"KALAN API KOTALARI", u8"REMAINING API QUOTAS");
+                std::string qTitle = L(cfg.uiLang, u8"KALAN API KOTALARI", u8"Remaining API Quotas");
                 dl->AddText(fontSmall, 16.5f, {qp.x + 18.0f, qp.y + 12.0f}, IM_COL32(0, 242, 232, 255), qTitle.c_str());
 
                 // Sağ üst dokunmatik [X] Test Et & [Y] Sıfırla mini butonları
@@ -1822,8 +1947,9 @@ int main(int argc, char* argv[]) {
                     ImGui::PopID();
                     dl->AddRectFilled({x, y}, {x + w, y + 26.0f}, hov ? IM_COL32(26, 48, 74, 240) : IM_COL32(16, 28, 48, 230), 13.0f);
                     dl->AddRect({x, y}, {x + w, y + 26.0f}, brCol, 13.0f, 0, 1.0f);
-                    ImVec2 ts = fontSmall->CalcTextSizeA(14.5f, FLT_MAX, 0.0f, lbl.c_str());
-                    dl->AddText(fontSmall, 14.5f, {x + (w - ts.x) * 0.5f, y + (26.0f - ts.y) * 0.5f},
+                    const float bPx = fitPx(fontSmall, 14.5f, w - 12.0f, lbl);
+                    ImVec2 ts = fontSmall->CalcTextSizeA(bPx, FLT_MAX, 0.0f, lbl.c_str());
+                    dl->AddText(fontSmall, bPx, {x + (w - ts.x) * 0.5f, y + (26.0f - ts.y) * 0.5f},
                                 IM_COL32(226, 242, 255, 255), lbl.c_str());
                     return clk;
                 };
@@ -1901,8 +2027,8 @@ int main(int argc, char* argv[]) {
 
                 std::string note = L(cfg.uiLang,
                     u8"* DeepL sunucudan canlı çekilir; diğerleri overlay ile paylaşılan kalıcı cihaz sayacıdır ([Y] sıfırlar).",
-                    u8"* DeepL is live from server; others share persistent device counters with the overlay ([Y] resets).");
-                dl->AddText(fontSmall, 14.5f, {barX, qp.y + cardH - 22.0f}, IM_COL32(118, 146, 178, 235), note.c_str());
+                    u8"* DeepL is live; the others are counted on this device.");
+                dl->AddText(fontSmall, fitPx(fontSmall, 14.5f, barW, note), {barX, qp.y + cardH - 22.0f}, IM_COL32(118, 146, 178, 235), note.c_str());
 
                 ImGui::SetCursorScreenPos({qp.x, qp.y + cardH});
                 ImGui::Dummy({innerW, 10.0f});
@@ -1914,6 +2040,9 @@ int main(int argc, char* argv[]) {
         else if (tab == 1) {
             // Hedef Dil Seçim Modalı
             const char* langModalId = "##LangPickerModal";
+            const int  langCount  = langModalUi ? static_cast<int>(std::size(I18n::kLanguages)) : NUM_LANGS;
+            const auto langCodeAt = [&](int n) { return langModalUi ? std::string(I18n::kLanguages[n].code) : getLangCode(cfg.uiLang, n); };
+            const auto langNameAt = [&](int n) { return langModalUi ? std::string(I18n::kLanguages[n].name) : getLangName(cfg.uiLang, n); };
             if (showLangModal) ImGui::OpenPopup(langModalId);
 
             ImGui::SetNextWindowPos({(W - 540.0f) * 0.5f, (H - 560.0f) * 0.5f}, ImGuiCond_Always);
@@ -1936,8 +2065,8 @@ int main(int argc, char* argv[]) {
                     if (wantUp || wantDown) {
                         Uint32 delay = langFirst ? 105 : 280;
                         if (now - langRepeat > delay) {
-                            if (wantUp) { langModalFocus--; if (langModalFocus < 0) langModalFocus = NUM_LANGS - 1; }
-                            else        { langModalFocus++; if (langModalFocus >= NUM_LANGS) langModalFocus = 0; }
+                            if (wantUp) { langModalFocus--; if (langModalFocus < 0) langModalFocus = langCount - 1; }
+                            else        { langModalFocus++; if (langModalFocus >= langCount) langModalFocus = 0; }
                             langTouchScrollMode = false;
                             langRepeat = now;
                             langFirst = true;
@@ -1950,9 +2079,9 @@ int main(int argc, char* argv[]) {
 
                 ImDrawList* mdl = ImGui::GetWindowDrawList();
                 ImVec2 mpos = ImGui::GetWindowPos();
-                std::string lTitle = L(cfg.uiLang, u8"Hedef Dil Seçin", u8"Select Target Language");
+                std::string lTitle = langModalUi ? L(cfg.uiLang, u8"Arayüz Dili", u8"UI Language") : L(cfg.uiLang, u8"Hedef Dil", u8"Target Language");
                 mdl->AddText(fontTitle, 24.0f, {mpos.x + 18.0f, mpos.y + 14.0f}, IM_COL32(246, 251, 255, 255), lTitle.c_str());
-                std::string cntTxt = std::to_string(NUM_LANGS) + " " + L(cfg.uiLang, u8"Dil", u8"Languages");
+                std::string cntTxt = std::to_string(langCount) + " " + L(cfg.uiLang, u8"Dil", u8"Languages");
                 ImVec2 csz = fontSmall->CalcTextSizeA(16.0f, FLT_MAX, 0.0f, cntTxt.c_str());
                 mdl->AddText(fontSmall, 16.0f, {mpos.x + 522.0f - csz.x, mpos.y + 20.0f}, IM_COL32(0, 232, 228, 255), cntTxt.c_str());
                 mdl->AddLine({mpos.x + 16.0f, mpos.y + 52.0f}, {mpos.x + 524.0f, mpos.y + 52.0f}, IM_COL32(34, 62, 96, 180), 1.0f);
@@ -1984,7 +2113,7 @@ int main(int argc, char* argv[]) {
                                        IM_COL32(0, 244, 234, 255), 2.0f);
                 }
 
-                for (int n = 0; n < NUM_LANGS; ++n) {
+                for (int n = 0; n < langCount; ++n) {
                     const bool isFoc = (langModalFocus == n);
                     ImVec2 rowPos = ImGui::GetCursorScreenPos();
                     ImGui::PushID(n + 2000);
@@ -1996,19 +2125,21 @@ int main(int argc, char* argv[]) {
                         ldl->AddRectFilled(rowPos, {rowPos.x + listW - 8.0f, rowPos.y + btnH}, IM_COL32(22, 36, 58, 160), 8.0f);
                     }
                     if (rowPos.y + btnH >= visTop && rowPos.y <= visBot) {
-                        const char* code = getLangCode(cfg.uiLang, n);
-                        DrawFlagImGui(ldl, code, {rowPos.x + 16.0f, rowPos.y + (btnH - 18.0f) * 0.5f});
-                        const char* nm = getLangName(cfg.uiLang, n);
-                        ImVec2 nsz = fontBody->CalcTextSizeA(21.0f, FLT_MAX, 0.0f, nm);
-                        ldl->AddText(fontBody, 21.0f, {rowPos.x + 56.0f, rowPos.y + (btnH - nsz.y) * 0.5f},
-                                     isFoc ? IM_COL32(255, 255, 255, 255) : IM_COL32(204, 218, 236, 255), nm);
-                        ImVec2 cdsz = fontSmall->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, code);
+                        const std::string code = langCodeAt(n);
+                        if (code != "ZH-TW") DrawFlagImGui(ldl, code, {rowPos.x + 16.0f, rowPos.y + (btnH - 18.0f) * 0.5f});
+                        const std::string nm = langNameAt(n);
+                        ImFont* nameFont = fontFor(fontBody, nm);
+                        ImVec2 nsz = nameFont->CalcTextSizeA(21.0f, FLT_MAX, 0.0f, nm.c_str());
+                        ldl->AddText(nameFont, 21.0f, {rowPos.x + 56.0f, rowPos.y + (btnH - nsz.y) * 0.5f},
+                                     isFoc ? IM_COL32(255, 255, 255, 255) : IM_COL32(204, 218, 236, 255), nm.c_str());
+                        ImVec2 cdsz = fontSmall->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, code.c_str());
                         ldl->AddText(fontSmall, 15.0f, {rowPos.x + listW - 28.0f - cdsz.x, rowPos.y + (btnH - cdsz.y) * 0.5f},
-                                     isFoc ? IM_COL32(130, 245, 252, 255) : IM_COL32(102, 124, 152, 220), code);
+                                     isFoc ? IM_COL32(130, 245, 252, 255) : IM_COL32(102, 124, 152, 220), code.c_str());
                     }
                     if (clicked || (isFoc && btn_a_pressed)) {
-                        cfg.targetLang = getLangCode(cfg.uiLang, n);
-                        g_configSaveQueue.push({"dst_lang", cfg.targetLang});
+                        std::string& target = langModalUi ? cfg.uiLang : cfg.targetLang;
+                        target = langCodeAt(n);
+                        g_configSaveQueue.push({langModalUi ? "ui_lang" : "dst_lang", target});
                         g_configSaveTime = SDL_GetTicks() + 150;
                         showLangModal = false;
                         langHighlightY = -1.0f;
@@ -2120,8 +2251,9 @@ int main(int argc, char* argv[]) {
                     dl->AddRectFilled({rx, ry}, {rx + rw, ry + rh}, IM_COL32(20, 32, 52, 200), 8.0f);
                 }
 
-                ImVec2 lsz = fontBody->CalcTextSizeA(19.5f, FLT_MAX, 0.0f, label.c_str());
-                dl->AddText(fontBody, 19.5f, {rx + 14.0f, ry + (rh - lsz.y) * 0.5f},
+                const float lblPx = fitPx(fontBody, 19.5f, rw - 398.0f, label);
+                ImVec2 lsz = fontBody->CalcTextSizeA(lblPx, FLT_MAX, 0.0f, label.c_str());
+                dl->AddText(fontBody, lblPx, {rx + 14.0f, ry + (rh - lsz.y) * 0.5f},
                             isFoc ? IM_COL32(252, 255, 255, 255) : IM_COL32(198, 214, 234, 255), label.c_str());
 
                 const float ctlW = 360.0f, ctlH = 34.0f;
@@ -2156,8 +2288,10 @@ int main(int argc, char* argv[]) {
                                     arrowCol, aTag.c_str());
                     }
 
-                    ImVec2 vsz = fontSmall->CalcTextSizeA(18.0f, FLT_MAX, 0.0f, value.c_str());
                     float extraW = (!flagCode.empty() ? 36.0f : (swatchCol != 0 ? 26.0f : 0.0f));
+                    ImFont* valFont = fontFor(fontSmall, value);
+                    const float valPx = fitPx(valFont, 18.0f, ctlW - 76.0f - extraW, value);
+                    ImVec2 vsz = valFont->CalcTextSizeA(valPx, FLT_MAX, 0.0f, value.c_str());
                     float contentX = ctlX + (ctlW - (vsz.x + extraW)) * 0.5f;
                     if (!flagCode.empty()) {
                         DrawFlagImGui(dl, flagCode, {contentX, ctlY + (ctlH - 18.0f) * 0.5f});
@@ -2167,7 +2301,7 @@ int main(int argc, char* argv[]) {
                         dl->AddCircle({contentX + 8.0f, ctlY + ctlH * 0.5f}, 8.0f, IM_COL32(200, 215, 235, 220), 16, 1.2f);
                         contentX += 26.0f;
                     }
-                    dl->AddText(fontSmall, 18.0f, {contentX, ctlY + (ctlH - vsz.y) * 0.5f},
+                    dl->AddText(valFont, valPx, {contentX, ctlY + (ctlH - vsz.y) * 0.5f},
                                 IM_COL32(242, 248, 255, 255), value.c_str());
                 }
 
@@ -2190,25 +2324,58 @@ int main(int argc, char* argv[]) {
 
             int rowIdx = 0;
 
-            // Kart 1: API Servisleri
-            auto c1 = beginSettingCard(L(cfg.uiLang, u8"API SERVİSLERİ", u8"API SERVICES"), IM_COL32(0, 232, 228, 255), 2);
-            if (int dir = drawSettingRow(c1, rowIdx++, L(cfg.uiLang, u8"OCR Servisi", u8"OCR Service"),
-                                         (cfg.ocrApi == "vision") ? "Google Cloud Vision" : "OCR.Space"); dir != 0) {
-                cfg.ocrApi = (cfg.ocrApi == "vision") ? "ocrspace" : "vision";
-                queueSave("ocr_api", cfg.ocrApi);
+            // Kart 1: Çeviri Kaynağı (PC / Telefon veya Bulut)
+            auto c1 = beginSettingCard(
+                L(cfg.uiLang, u8"ÇEVİRİ KAYNAĞI", u8"Translate Source"),
+                IM_COL32(0, 232, 228, 255),
+                cfg.bridgeEnabled ? 2 : 3);
+            if (int dir = drawSettingRow(c1, rowIdx++, L(cfg.uiLang, u8"Kaynak", u8"Source"),
+                                         cfg.bridgeEnabled ? L(cfg.uiLang, u8"PC / Telefon", u8"PC / Phone")
+                                                           : L(cfg.uiLang, u8"Bulut", u8"Cloud"),
+                                         "", 0, cfg.bridgeEnabled ? 1 : 0); dir != 0) {
+                cfg.bridgeEnabled = !cfg.bridgeEnabled;
+                queueSave("bridge_enabled", cfg.bridgeEnabled ? "on" : "off");
             }
-            if (int dir = drawSettingRow(c1, rowIdx++, L(cfg.uiLang, u8"Çeviri Servisi", u8"Translation Service"),
-                                         (cfg.translateApi == "deepl") ? "DeepL API"
-                                         : ((cfg.translateApi == "googlecloud") ? "Google Cloud Translate" : "MyMemory")); dir != 0) {
-                cfg.translateApi = cycleVec({"deepl", "googlecloud", "mymemory"}, cfg.translateApi, dir);
-                queueSave("translate_api", cfg.translateApi);
+            if (cfg.bridgeEnabled) {
+                std::string brDisp = cfg.bridgeUrl.empty()
+                    ? L(cfg.uiLang, u8"Cihaz Bul [A]", u8"Find Device [A]")
+                    : BridgeClient::shortHostLabel(cfg.bridgeUrl);
+                if (int act = drawSettingRow(c1, rowIdx++, L(cfg.uiLang, u8"Cihaz", u8"Device"),
+                                             brDisp, "", 0, -1, true); act != 0) {
+                    BridgeClient::BridgeInfo found;
+                    if (cfg.bridgeUrl.empty() && BridgeClient::discover(found, 900) && !found.url.empty()) {
+                        cfg.bridgeUrl     = found.url;
+                        cfg.bridgeEnabled = true;
+                        UpdateConfigKeys({{"bridge_url", cfg.bridgeUrl}, {"bridge_enabled", "on"}});
+                    } else {
+                        std::string nk = openKeyboard(cfg.bridgeUrl, "http://192.168.1.x:8765");
+                        nk = BridgeClient::normalizeBaseUrl(nk);
+                        if (nk != cfg.bridgeUrl) {
+                            cfg.bridgeUrl = nk;
+                            if (!nk.empty()) cfg.bridgeEnabled = true;
+                            UpdateConfigKeys({{"bridge_url", cfg.bridgeUrl}, {"bridge_enabled", cfg.bridgeEnabled ? "on" : "off"}});
+                        }
+                    }
+                }
+            } else {
+                if (int dir = drawSettingRow(c1, rowIdx++, L(cfg.uiLang, u8"Bulut OCR Servisi", u8"OCR API"),
+                                             (cfg.ocrApi == "vision") ? "Google Cloud Vision" : "OCR.Space"); dir != 0) {
+                    cfg.ocrApi = (cfg.ocrApi == "vision") ? "ocrspace" : "vision";
+                    queueSave("ocr_api", cfg.ocrApi);
+                }
+                if (int dir = drawSettingRow(c1, rowIdx++, L(cfg.uiLang, u8"Bulut Çeviri Servisi", u8"Translate API"),
+                                             (cfg.translateApi == "deepl") ? "DeepL API"
+                                             : ((cfg.translateApi == "googlecloud") ? "Google Cloud Translate" : "MyMemory")); dir != 0) {
+                    cfg.translateApi = cycleVec({"deepl", "googlecloud", "mymemory"}, cfg.translateApi, dir);
+                    queueSave("translate_api", cfg.translateApi);
+                }
             }
             endSettingCard(c1);
 
-            // Kart 2: Çeviri Modu & Kısayol (Overlay'deki gibi Özel Kısayol Modalı!)
-            auto c2 = beginSettingCard(L(cfg.uiLang, u8"ÇEVİRİ MODU & KISAYOL", u8"TRANSLATION MODE & HOTKEY"), IM_COL32(255, 202, 42, 255), 2);
-            if (int dir = drawSettingRow(c2, rowIdx++, L(cfg.uiLang, u8"Çeviri Modu", u8"Translation Mode"),
-                                         formatModeDisplay(cfg.translateMode, cfg.uiLang)); dir != 0) {
+            // Kart 2: Ekran Alanı & Kısayol (Tam Ekran + Seçili Alan + Klasik Liste tek satırda!)
+            auto c2 = beginSettingCard(L(cfg.uiLang, u8"EKRAN ALANI & KISAYOL", u8"Hotkey"), IM_COL32(255, 202, 42, 255), 2);
+            if (int dir = drawSettingRow(c2, rowIdx++, L(cfg.uiLang, u8"Ekran Alanı", u8"Screen Area"),
+                                         formatModeDisplay(cfg)); dir != 0) {
                 cfg.translateMode = cycleVec({"fullscreen", "region", "classic"}, cfg.translateMode, dir);
                 queueSave("translate_mode", cfg.translateMode);
             }
@@ -2228,14 +2395,15 @@ int main(int argc, char* argv[]) {
 
             // Kart 3: Görünüm (Overlay) — CANLI ÖNİZLEME KUTUSU İLE!
             const float previewBlockH = 104.0f;
-            auto c3 = beginSettingCard(L(cfg.uiLang, u8"GÖRÜNÜM (OVERLAY)  —  CANLI ÖNİZLEME", u8"APPEARANCE (OVERLAY)  —  LIVE PREVIEW"),
-                                       IM_COL32(168, 122, 255, 255), 5, previewBlockH);
+            auto c3 = beginSettingCard(L(cfg.uiLang, u8"GÖRÜNÜM  —  CANLI ÖNİZLEME", u8"Appearance"),
+                                       IM_COL32(168, 122, 255, 255), 7, previewBlockH);
             {
-                // Damalı arka plan (saydamlığı gerçekçi gösterir, overlay AppearanceGui ile birebir!)
                 const float px = c3.origin.x + 18.0f;
                 const float py = c3.origin.y + c3.hdrH + 10.0f;
                 const float pw = innerW - 36.0f;
                 const float ph = previewBlockH - 18.0f;
+                const bool isCinema = (cfg.overlayStyle != "classic");
+
                 dl->AddRectFilled({px, py}, {px + pw, py + ph}, IM_COL32(28, 72, 102, 255), 10.0f);
                 const int cols = 12, rows = 2;
                 const float cwCell = pw / cols, chCell = ph / rows;
@@ -2250,71 +2418,102 @@ int main(int argc, char* argv[]) {
                 }
                 dl->AddRect({px, py}, {px + pw, py + ph}, IM_COL32(72, 128, 168, 210), 10.0f, 0, 1.2f);
 
-                // Canlı çeviri kutusu önizlemesi
-                std::string sample = L(cfg.uiLang, u8"Örnek Çeviri Kutusu — Görünüm Önizlemesi", u8"Sample Translation Box — Live Preview");
+                std::string sample = isCinema ? L(cfg.uiLang, u8"Sinema Altyazısı", u8"Cinema Subtitle")
+                                              : L(cfg.uiLang, u8"Özel Renkli Kutu", u8"Custom Color Box");
                 float pfs = 20.0f;
                 ImFont* pFont = fontBody;
                 if (cfg.overlayFontScale == "small")      { pfs = 15.5f; pFont = fontSmall; }
                 else if (cfg.overlayFontScale == "large") { pfs = 25.0f; pFont = fontTitle; }
 
+                const float padExtraW = (cfg.overlayBoxPad == "compact") ? 20.0f : (cfg.overlayBoxPad == "large" ? 64.0f : 40.0f);
+                const float padExtraH = (cfg.overlayBoxPad == "compact") ? 12.0f : (cfg.overlayBoxPad == "large" ? 34.0f : 22.0f);
                 ImVec2 ssz = pFont->CalcTextSizeA(pfs, FLT_MAX, 0.0f, sample.c_str());
-                float bxW = std::min(pw - 36.0f, ssz.x + 40.0f);
-                float bxH = std::min(ph - 18.0f, ssz.y + 22.0f);
+                // Çift dilli gösterim: orijinal metin üstte, biraz küçük ve soluk
+                const std::string orig = cfg.overlayDual ? L(cfg.uiLang, u8"Orijinal Metin", u8"Original Text") : std::string();
+                const float ofs = pfs * 0.85f;
+                const ImVec2 osz = orig.empty() ? ImVec2(0.0f, 0.0f) : pFont->CalcTextSizeA(ofs, FLT_MAX, 0.0f, orig.c_str());
+                const float blockH = osz.y + ssz.y;
+                float bxW = std::min(pw - 24.0f, std::max(ssz.x, osz.x) + padExtraW);
+                float bxH = std::min(ph - 12.0f, blockH + padExtraH);
                 float bxX = px + (pw - bxW) * 0.5f;
                 float bxY = py + (ph - bxH) * 0.5f;
 
                 uint8_t boxA = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(cfg.overlayOpacity * 2.55f)), 25, 255));
-                dl->AddRectFilled({bxX, bxY}, {bxX + bxW, bxY + bxH}, colorSwatchU32(cfg.overlayBoxColor, true, boxA), 6.0f);
-                if (cfg.overlayBorder) {
+                const bool autoTxt = (cfg.overlayTextColor == "auto");
+                ImU32 txtColU32 = autoTxt
+                    ? (cfg.overlayBoxColor == "white" && !isCinema ? IM_COL32(12, 14, 18, 255) : IM_COL32(250, 252, 255, 255))
+                    : colorSwatchU32(cfg.overlayTextColor, false, 255);
+
+                if (isCinema) {
+                    dl->AddRectFilled({bxX, bxY}, {bxX + bxW, bxY + bxH}, IM_COL32(10, 15, 24, boxA), 8.0f);
+                } else {
+                    dl->AddRectFilled({bxX, bxY}, {bxX + bxW, bxY + bxH}, colorSwatchU32(cfg.overlayBoxColor, true, boxA), 6.0f);
                     dl->AddRect({bxX, bxY}, {bxX + bxW, bxY + bxH}, overlayPreviewBorderU32(cfg.overlayBoxColor), 6.0f, 0, 1.5f);
                 }
-                dl->AddText(pFont, pfs, {bxX + (bxW - ssz.x) * 0.5f, bxY + (bxH - ssz.y) * 0.5f},
-                            colorSwatchU32(cfg.overlayTextColor, false, 255), sample.c_str());
+                const float txtY = bxY + (bxH - blockH) * 0.5f;
+                if (!orig.empty()) {
+                    const ImU32 dimCol = (txtColU32 & ~IM_COL32_A_MASK) | (static_cast<ImU32>(178) << IM_COL32_A_SHIFT);
+                    dl->AddText(pFont, ofs, {bxX + (bxW - osz.x) * 0.5f, txtY}, dimCol, orig.c_str());
+                }
+                dl->AddText(pFont, pfs, {bxX + (bxW - ssz.x) * 0.5f, txtY + osz.y}, txtColU32, sample.c_str());
             }
 
-            if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Kutu Saydamlığı", u8"Box Opacity"),
-                                         std::to_string(cfg.overlayOpacity) + "%"); dir != 0) {
-                static const int ops[] = {30, 50, 65, 80, 90, 100};
-                int idx = 3;
-                for (int k = 0; k < 6; ++k) if (ops[k] == cfg.overlayOpacity) { idx = k; break; }
-                idx = (idx + 6 + dir) % 6;
-                cfg.overlayOpacity = ops[idx];
-                queueSave("overlay_opacity", std::to_string(cfg.overlayOpacity));
+            if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Kutu Stili", u8"Box Style"),
+                                         formatOverlayStyleDisplay(cfg.overlayStyle, cfg.uiLang)); dir != 0) {
+                cfg.overlayStyle = cycleVec({"cinema", "classic"}, cfg.overlayStyle, dir);
+                queueSave("overlay_style", cfg.overlayStyle);
             }
-            if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Kutu Rengi", u8"Box Color"),
-                                         formatBoxColorDisplay(cfg.overlayBoxColor, cfg.uiLang), "",
-                                         colorSwatchU32(cfg.overlayBoxColor, true)); dir != 0) {
-                cfg.overlayBoxColor = cycleVec({"black", "navy", "slate", "purple", "green", "white"}, cfg.overlayBoxColor, dir);
-                queueSave("overlay_box_color", cfg.overlayBoxColor);
-                if (cfg.overlayBoxColor == "white" && cfg.overlayTextColor == "white") {
-                    cfg.overlayTextColor = "black";
-                    queueSave("overlay_text_color", cfg.overlayTextColor);
-                } else if (cfg.overlayBoxColor != "white" && cfg.overlayTextColor == "black") {
-                    cfg.overlayTextColor = "white";
-                    queueSave("overlay_text_color", cfg.overlayTextColor);
+            {
+                const bool isCustom = (cfg.overlayStyle == "classic");
+                std::string boxLbl = isCustom
+                    ? formatBoxColorDisplay(cfg.overlayBoxColor, cfg.uiLang)
+                    : L(cfg.uiLang, u8"Otomatik", u8"Auto");
+                if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Kutu Rengi", u8"Box Color"),
+                                             boxLbl, "", isCustom ? colorSwatchU32(cfg.overlayBoxColor, true) : 0); dir != 0) {
+                    cfg.overlayStyle = "classic";
+                    queueSave("overlay_style", cfg.overlayStyle);
+                    cfg.overlayBoxColor = cycleVec({"black", "navy", "slate", "purple", "green", "white"}, cfg.overlayBoxColor, dir);
+                    queueSave("overlay_box_color", cfg.overlayBoxColor);
                 }
             }
             if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Yazı Rengi", u8"Text Color"),
                                          formatTextColorDisplay(cfg.overlayTextColor, cfg.uiLang), "",
                                          colorSwatchU32(cfg.overlayTextColor, false)); dir != 0) {
-                cfg.overlayTextColor = cycleVec({"white", "yellow", "cyan", "green", "black"}, cfg.overlayTextColor, dir);
+                cfg.overlayTextColor = cycleVec({"auto", "white", "yellow", "cyan", "green", "black"}, cfg.overlayTextColor, dir);
                 queueSave("overlay_text_color", cfg.overlayTextColor);
             }
-            if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Kutu Çerçevesi", u8"Box Border"),
-                                         cfg.overlayBorder ? L(cfg.uiLang, u8"Açık", u8"On") : L(cfg.uiLang, u8"Kapalı", u8"Off"),
-                                         "", 0, cfg.overlayBorder ? 1 : 0); dir != 0) {
-                cfg.overlayBorder = !cfg.overlayBorder;
-                queueSave("overlay_border", cfg.overlayBorder ? "on" : "off");
+            if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Saydamlık", u8"Opacity"),
+                                         std::to_string(cfg.overlayOpacity) + "%"); dir != 0) {
+                static const int ops[] = {50, 70, 85, 100};
+                int idx = 2, best = 999;
+                for (int k = 0; k < 4; ++k) {
+                    int d = std::abs(ops[k] - cfg.overlayOpacity);
+                    if (d < best) { best = d; idx = k; }
+                }
+                idx = (idx + 4 + dir) % 4;
+                cfg.overlayOpacity = ops[idx];
+                queueSave("overlay_opacity", std::to_string(cfg.overlayOpacity));
             }
             if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Yazı Boyutu", u8"Font Size"),
                                          formatFontScaleDisplay(cfg.overlayFontScale, cfg.uiLang)); dir != 0) {
                 cfg.overlayFontScale = cycleVec({"auto", "small", "medium", "large"}, cfg.overlayFontScale, dir);
                 queueSave("overlay_font_scale", cfg.overlayFontScale);
             }
+            if (int dir = drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Kutu Boyutu", u8"Box Size"),
+                                         formatBoxPadDisplay(cfg.overlayBoxPad, cfg.uiLang)); dir != 0) {
+                cfg.overlayBoxPad = cycleVec({"compact", "normal", "large"}, cfg.overlayBoxPad, dir);
+                queueSave("overlay_box_pad", cfg.overlayBoxPad);
+            }
+            if (drawSettingRow(c3, rowIdx++, L(cfg.uiLang, u8"Orijinal Metin", u8"Original Text"),
+                               cfg.overlayDual ? L(cfg.uiLang, u8"Açık", u8"On") : L(cfg.uiLang, u8"Kapalı", u8"Off"),
+                               "", 0, cfg.overlayDual ? 1 : 0) != 0) {
+                cfg.overlayDual = !cfg.overlayDual;
+                queueSave("overlay_dual", cfg.overlayDual ? "on" : "off");
+            }
             endSettingCard(c3);
 
             // Kart 4: Dil Ayarları
-            auto c4 = beginSettingCard(L(cfg.uiLang, u8"DİL AYARLARI", u8"LANGUAGE SETTINGS"), IM_COL32(52, 228, 132, 255), 2);
+            auto c4 = beginSettingCard(L(cfg.uiLang, u8"DİL AYARLARI", u8"Language"), IM_COL32(52, 228, 132, 255), 2);
             std::string dstName = cfg.targetLang;
             for (int l = 0; l < NUM_LANGS; ++l) {
                 if (compareLang(cfg.targetLang, getLangCode(cfg.uiLang, l))) {
@@ -2325,6 +2524,7 @@ int main(int argc, char* argv[]) {
             if (int dir = drawSettingRow(c4, rowIdx++, L(cfg.uiLang, u8"Hedef Dil", u8"Target Language"),
                                          dstName, cfg.targetLang, 0, -1, true); dir != 0) {
                 showLangModal = true;
+                langModalUi = false;
                 langTouchScrollMode = false;
                 langModalFocus = 0;
                 for (int l = 0; l < NUM_LANGS; ++l) {
@@ -2332,9 +2532,14 @@ int main(int argc, char* argv[]) {
                 }
             }
             if (int dir = drawSettingRow(c4, rowIdx++, L(cfg.uiLang, u8"Arayüz Dili", u8"UI Language"),
-                                         (cfg.uiLang == "TR") ? u8"Türkçe" : u8"English", cfg.uiLang); dir != 0) {
-                cfg.uiLang = (cfg.uiLang == "EN") ? "TR" : "EN";
-                queueSave("ui_lang", cfg.uiLang);
+                                         I18n::nativeName(cfg.uiLang), cfg.uiLang, 0, -1, true); dir != 0) {
+                showLangModal = true;
+                langModalUi = true;
+                langTouchScrollMode = false;
+                langModalFocus = 0;
+                for (int l = 0; l < static_cast<int>(std::size(I18n::kLanguages)); ++l) {
+                    if (cfg.uiLang == I18n::kLanguages[l].code) { langModalFocus = l; break; }
+                }
             }
             endSettingCard(c4);
         }
@@ -2377,7 +2582,7 @@ int main(int argc, char* argv[]) {
 
                 dl->AddLine({midX, vp.y + 52.0f}, {midX, vp.y + cardH - 12.0f}, IM_COL32(30, 52, 82, 165), 1.0f);
                 dl->AddText(fontSmall, 16.0f, {midX + 24.0f, vp.y + 54.0f}, IM_COL32(146, 170, 198, 255),
-                            L(cfg.uiLang, u8"GitHub Son Sürüm", u8"Latest GitHub Release").c_str());
+                            L(cfg.uiLang, u8"GitHub Son Sürüm", u8"Latest Version").c_str());
                 std::string latestStr = relSnap.latestVersion.empty() ? "..." : ("V" + relSnap.latestVersion);
                 ImU32 latestCol = (updSt == UpdateState::UpdateAvailable) ? IM_COL32(72, 255, 138, 255) : IM_COL32(240, 248, 255, 255);
                 dl->AddText(fontTitle, 25.0f, {midX + 24.0f, vp.y + 76.0f}, latestCol, latestStr.c_str());
@@ -2407,21 +2612,21 @@ int main(int argc, char* argv[]) {
                         dl->AddCircleFilled({scx + std::cos(ang) * 24.0f, scy + std::sin(ang) * 24.0f},
                                             dist == 0 ? 5.5f : 4.2f, IM_COL32(0, 245, 238, a), 12);
                     }
-                    std::string msg = L(cfg.uiLang, u8"GitHub kontrol ediliyor...", u8"Checking GitHub releases...");
+                    std::string msg = L(cfg.uiLang, u8"GitHub kontrol ediliyor...", u8"Checking GitHub...");
                     ImVec2 ms = fontBody->CalcTextSizeA(22.0f, FLT_MAX, 0.0f, msg.c_str());
                     dl->AddText(fontBody, 22.0f, {sp.x + (innerW - ms.x) * 0.5f, sp.y + 206.0f}, IM_COL32(236, 246, 255, 255), msg.c_str());
                 } else if (updSt == UpdateState::UpToDate) {
                     std::string okMsg = relSnap.isOlderRelease
-                        ? L(cfg.uiLang, u8"Yüklü Sürüm Daha Yeni!", u8"Installed Version Is Newer!")
-                        : L(cfg.uiLang, u8"Sürümünüz Güncel!", u8"You Are Up To Date!");
+                        ? L(cfg.uiLang, u8"Yüklü Sürüm Daha Yeni!", u8"Installed version is newer!")
+                        : L(cfg.uiLang, u8"Sürümünüz Güncel!", u8"You are up to date!");
                     ImVec2 ms = fontTitle->CalcTextSizeA(28.0f, FLT_MAX, 0.0f, okMsg.c_str());
                     dl->AddText(fontTitle, 28.0f, {sp.x + (innerW - ms.x) * 0.5f, sp.y + 84.0f}, IM_COL32(72, 255, 138, 255), okMsg.c_str());
 
                     std::string s1 = relSnap.isOlderRelease
                         ? L(cfg.uiLang, u8"GitHub'da henüz daha yeni sürüm yok; eski sürüme dönüş engellendi.",
-                                        u8"No newer GitHub release yet; downgrading to an older release is blocked.")
+                                        u8"No newer GitHub release yet")
                         : L(cfg.uiLang, u8"config.ini ve tüm API anahtarların güncelleme sırasında korunur.",
-                                        u8"Your config.ini and all API keys are preserved safely.");
+                                        u8"Your settings and API keys are kept.");
                     ImVec2 s1s = fontSmall->CalcTextSizeA(17.5f, FLT_MAX, 0.0f, s1.c_str());
                     dl->AddText(fontSmall, 17.5f, {sp.x + (innerW - s1s.x) * 0.5f, sp.y + 132.0f}, IM_COL32(158, 186, 214, 255), s1.c_str());
 
@@ -2431,7 +2636,7 @@ int main(int argc, char* argv[]) {
                         ImGui::SetCursorScreenPos({sp.x + (innerW - bw) * 0.5f, by});
                         ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.10f, 0.28f, 0.48f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.14f, 0.38f, 0.64f, 1.0f));
-                        if (ImGui::Button(L(cfg.uiLang, u8"[X]  Kontrol Et", u8"[X]  Check Again").c_str(), {bw, bh})) {
+                        if (ImGui::Button(L(cfg.uiLang, u8"[X]  Kontrol Et", u8"[X]  Check").c_str(), {bw, bh})) {
                             net.startJob(NetJobKind::UpdateCheckOnly, cfg);
                         }
                         ImGui::PopStyleColor(2);
@@ -2448,19 +2653,19 @@ int main(int argc, char* argv[]) {
                         ImGui::SetCursorScreenPos({bx1 + bw + gap, by});
                         ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.10f, 0.28f, 0.48f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.14f, 0.38f, 0.64f, 1.0f));
-                        if (ImGui::Button(L(cfg.uiLang, u8"[X]  Kontrol Et", u8"[X]  Check Again").c_str(), {bw, bh})) {
+                        if (ImGui::Button(L(cfg.uiLang, u8"[X]  Kontrol Et", u8"[X]  Check").c_str(), {bw, bh})) {
                             net.startJob(NetJobKind::UpdateCheckOnly, cfg);
                         }
                         ImGui::PopStyleColor(2);
                     }
                 } else if (updSt == UpdateState::UpdateAvailable) {
-                    std::string ttl = L(cfg.uiLang, u8"Yeni Güncelleme Hazır: V", u8"New Update Available: V") + relSnap.latestVersion;
+                    std::string ttl = L(cfg.uiLang, u8"Yeni Güncelleme Hazır: V", u8"New update available!  V") + relSnap.latestVersion;
                     dl->AddText(fontTitle, 26.0f, {sp.x + 28.0f, sp.y + 24.0f}, IM_COL32(72, 255, 138, 255), ttl.c_str());
                     dl->AddLine({sp.x + 24.0f, sp.y + 62.0f}, {sp.x + innerW - 24.0f, sp.y + 62.0f}, IM_COL32(34, 72, 92, 180), 1.0f);
 
                     std::string notes = relSnap.releaseNotes.empty()
                         ? L(cfg.uiLang, u8"translatenx.ovl ve TranslateNX.nro otomatik olarak indirilecek ve kurulacaktır (config.ini korunur).",
-                                        u8"translatenx.ovl and TranslateNX.nro will be downloaded and installed automatically (config.ini is safe).")
+                                        u8"OVL & NRO will be updated automatically.")
                         : relSnap.releaseNotes;
                     dl->AddText(fontSmall, 17.5f, {sp.x + 28.0f, sp.y + 78.0f}, IM_COL32(218, 232, 248, 255),
                                 notes.c_str(), nullptr, innerW - 56.0f);
@@ -2494,11 +2699,11 @@ int main(int argc, char* argv[]) {
                     ImVec2 ps = fontTitle->CalcTextSizeA(26.0f, FLT_MAX, 0.0f, pctStr.c_str());
                     dl->AddText(fontTitle, 26.0f, {sp.x + (innerW - ps.x) * 0.5f, sp.y + 214.0f}, IM_COL32(0, 244, 236, 255), pctStr.c_str());
 
-                    std::string warn = L(cfg.uiLang, u8"Lütfen konsolu kapatmayın — config.ini korunuyor.", u8"Do not power off — config.ini is preserved.");
+                    std::string warn = L(cfg.uiLang, u8"Lütfen konsolu kapatmayın — config.ini korunuyor.", u8"Do not power off — Your settings and API keys are kept.");
                     ImVec2 ws = fontSmall->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, warn.c_str());
                     dl->AddText(fontSmall, 17.0f, {sp.x + (innerW - ws.x) * 0.5f, sp.y + 276.0f}, IM_COL32(150, 178, 206, 255), warn.c_str());
                 } else if (updSt == UpdateState::Installed) {
-                    std::string okTxt = L(cfg.uiLang, u8"Güncelleme Tamamlandı!", u8"Update Completed!");
+                    std::string okTxt = L(cfg.uiLang, u8"Güncelleme Tamamlandı!", u8"Update completed!");
                     ImVec2 os = fontTitle->CalcTextSizeA(28.0f, FLT_MAX, 0.0f, okTxt.c_str());
                     dl->AddText(fontTitle, 28.0f, {sp.x + (innerW - os.x) * 0.5f, sp.y + 84.0f}, IM_COL32(72, 255, 138, 255), okTxt.c_str());
 
@@ -2513,17 +2718,17 @@ int main(int argc, char* argv[]) {
                     ImGui::SetCursorScreenPos({sp.x + (innerW - bw) * 0.5f, sp.y + 236.0f});
                     ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.08f, 0.48f, 0.68f, 1.0f));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.12f, 0.62f, 0.84f, 1.0f));
-                    if (ImGui::Button(L(cfg.uiLang, u8"[A]  Kapat ve Yeniden Aç", u8"[A]  Close & Relaunch").c_str(), {bw, bh})) {
+                    if (ImGui::Button(L(cfg.uiLang, u8"[A]  Kapat ve Yeniden Aç", u8"[A]  Close & reopen").c_str(), {bw, bh})) {
                         done = true;
                     }
                     ImGui::PopStyleColor(2);
                 } else {
-                    std::string errT = L(cfg.uiLang, u8"Güncelleme Kontrolü Başarısız", u8"Update Check Failed");
+                    std::string errT = L(cfg.uiLang, u8"Güncelleme Kontrolü Başarısız", u8"Update Error");
                     ImVec2 es = fontTitle->CalcTextSizeA(25.0f, FLT_MAX, 0.0f, errT.c_str());
                     dl->AddText(fontTitle, 25.0f, {sp.x + (innerW - es.x) * 0.5f, sp.y + 92.0f}, IM_COL32(255, 92, 92, 255), errT.c_str());
 
                     std::string errM = L(cfg.uiLang, relSnap.errorMsgTR.c_str(), relSnap.errorMsgEN.c_str());
-                    if (errM.empty()) errM = L(cfg.uiLang, u8"İnternet bağlantısı veya GitHub erişimi kontrol edin.", u8"Check your internet connection and try again.");
+                    if (errM.empty()) errM = L(cfg.uiLang, u8"İnternet bağlantısı veya GitHub erişimi kontrol edin.", u8"Check your internet connection");
                     ImVec2 ms = fontSmall->CalcTextSizeA(18.0f, FLT_MAX, innerW - 100.0f, errM.c_str());
                     dl->AddText(fontSmall, 18.0f, {sp.x + (innerW - ms.x) * 0.5f, sp.y + 148.0f},
                                 IM_COL32(255, 198, 200, 255), errM.c_str(), nullptr, innerW - 100.0f);
@@ -2561,7 +2766,7 @@ int main(int argc, char* argv[]) {
                 dl->AddText(fontTitle, 28.0f, {hp.x + 98.0f, hp.y + 16.0f}, IM_COL32(250, 253, 255, 255), brand);
                 ImVec2 bsz = fontTitle->CalcTextSizeA(28.0f, FLT_MAX, 0.0f, brand);
 
-                const char* vtag = "v2.0.0";
+                const char* vtag = "v" TNX_VERSION;
                 ImVec2 vsz = fontSmall->CalcTextSizeA(15.5f, FLT_MAX, 0.0f, vtag);
                 float vbx = hp.x + 110.0f + bsz.x, vby = hp.y + 20.0f;
                 dl->AddRectFilled({vbx, vby}, {vbx + vsz.x + 18.0f, vby + 23.0f}, IM_COL32(6, 52, 68, 245), 11.5f);
@@ -2623,15 +2828,16 @@ int main(int argc, char* argv[]) {
             dl->AddRectFilled(cp, {cp.x + innerW, cp.y + cardH}, IM_COL32(12, 20, 36, 245), 14.0f);
             dl->AddRect(cp, {cp.x + innerW, cp.y + cardH}, IM_COL32(34, 68, 102, 200), 14.0f, 0, 1.2f);
 
-            std::string cTitle = L(cfg.uiLang, u8"Geliştiriciye Ulaş & Destek Ol", u8"Reach the Developer & Support");
+            std::string cTitle = L(cfg.uiLang, u8"Geliştiriciye Ulaş & Destek Ol", u8"Contact & Support");
             ImVec2 cts = fontTitle->CalcTextSizeA(26.0f, FLT_MAX, 0.0f, cTitle.c_str());
             dl->AddText(fontTitle, 26.0f, {cp.x + (innerW - cts.x) * 0.5f, cp.y + 24.0f}, IM_COL32(0, 244, 236, 255), cTitle.c_str());
 
             std::string cSub = L(cfg.uiLang,
                 u8"Sorun bildirimi, öneri veya tüm bağlantılar için QR kodu okutabilir ya da sosyal hesaplardan ulaşabilirsin.",
-                u8"Scan the QR code for all links, or reach out directly on any of the platforms below.");
-            ImVec2 css = fontSmall->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, cSub.c_str());
-            dl->AddText(fontSmall, 17.0f, {cp.x + (innerW - css.x) * 0.5f, cp.y + 60.0f}, IM_COL32(158, 182, 212, 255), cSub.c_str());
+                u8"Scan the QR code for all links");
+            const float cPx = fitPx(fontSmall, 17.0f, innerW - 40.0f, cSub);
+            ImVec2 css = fontSmall->CalcTextSizeA(cPx, FLT_MAX, 0.0f, cSub.c_str());
+            dl->AddText(fontSmall, cPx, {cp.x + (innerW - css.x) * 0.5f, cp.y + 60.0f}, IM_COL32(158, 182, 212, 255), cSub.c_str());
 
             const float stageY = cp.y + 114.0f;
             const float qrSize = 224.0f;
@@ -2672,7 +2878,7 @@ int main(int argc, char* argv[]) {
             drawSocialCard(leftX,  topRowY, scW, scH, SocialBrand::Instagram, "Instagram", "@cilsertay",      IM_COL32(242, 72, 148, 255));
             drawSocialCard(leftX,  botRowY, scW, scH, SocialBrand::Discord,   "Discord",   "sertay",          IM_COL32(98, 114, 248, 255));
             drawSocialCard(rightX, topRowY, scW, scH, SocialBrand::YouTube,   "YouTube",   "@SertAy",         IM_COL32(236, 46, 54, 255));
-            drawSocialCard(rightX, botRowY, scW, scH, SocialBrand::TikTok,    "TikTok",    "@sertayintardis", IM_COL32(0, 240, 232, 255));
+            drawSocialCard(rightX, botRowY, scW, scH, SocialBrand::TikTok,    "TikTok",    "@cilsertay", IM_COL32(0, 240, 232, 255));
 
             const float pillY = cp.y + cardH - 96.0f;
             std::string ghTxt = "GitHub:  github.com/sertay1/TranslateNX";
@@ -2726,7 +2932,7 @@ int main(int argc, char* argv[]) {
             rdl->AddRectFilled({0, CTH}, {W, H}, IM_COL32(7, 10, 18, 255));
             rdl->AddLine({0, CTH}, {W, CTH}, IM_COL32(26, 56, 86, 200), 1.5f);
 
-            std::string leftHint = "TranslateNX V2.0.0";
+            std::string leftHint = "TranslateNX V" TNX_VERSION;
             ImVec2 lhs = fontSmall->CalcTextSizeA(15.5f, FLT_MAX, 0.0f, leftHint.c_str());
             rdl->AddText(fontSmall, 15.5f, {20.0f, CTH + (FTH - lhs.y) * 0.5f}, IM_COL32(92, 118, 148, 255), leftHint.c_str());
 
@@ -2734,8 +2940,8 @@ int main(int argc, char* argv[]) {
             std::vector<FootHint> hints;
             if (tab == 0) {
                 hints = {
-                    {"A",   L(cfg.uiLang, u8"Düzenle / Aç", u8"Edit / Open")},
-                    {"X",   L(cfg.uiLang, u8"Test Et",      u8"Test APIs")},
+                    {"A",   L(cfg.uiLang, u8"Düzenle / Aç", u8"Edit")},
+                    {"X",   L(cfg.uiLang, u8"Test Et",      u8"Test")},
                     {"Y",   L(cfg.uiLang, u8"Sıfırla",      u8"Reset")},
                     {"L/R", L(cfg.uiLang, u8"Sekme",        u8"Tab")},
                     {"+",   L(cfg.uiLang, u8"Çıkış",        u8"Exit")}
@@ -2749,7 +2955,7 @@ int main(int argc, char* argv[]) {
                 };
             } else if (tab == 2) {
                 hints = {
-                    {"A",   L(cfg.uiLang, u8"Güncelle / Kur", u8"Update / Install")},
+                    {"A",   L(cfg.uiLang, u8"Güncelle / Kur", u8"Update")},
                     {"X",   L(cfg.uiLang, u8"Kontrol Et",     u8"Check")},
                     {"L/R", L(cfg.uiLang, u8"Sekme",          u8"Tab")},
                     {"+",   L(cfg.uiLang, u8"Çıkış",          u8"Exit")}

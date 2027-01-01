@@ -1,0 +1,378 @@
+## 1
+Paramètres
+Apparence
+Plein écran
+Zone sélectionnée
+Liste classique
+Zone d'écran
+Raccourci
+Langue cible
+Langue de l'interface
+Style du cadre
+Cinéma
+Couleur perso
+Couleur du cadre
+Couleur du texte
+Opacité
+Taille du texte
+Taille du cadre
+Noir
+Bleu marine
+Gris foncé
+Violet foncé
+Vert foncé
+Blanc
+Auto
+Jaune
+Bleu
+Vert
+Petit
+Moyen
+Grand
+Compact
+Normal
+Haut
+Activé
+Désactivé
+Perso
+Connecté
+Prêt
+PC / Téléphone
+Traduction
+En direct
+En attente
+Adresse
+Connexion impossible
+Limite du jour atteinte
+Réponse vide
+Réponse inattendue
+Clé API non valide
+Accès refusé
+Limite de requêtes dépassée
+Erreur inconnue
+Échec du téléchargement
+Le fichier téléchargé est endommagé
+Erreur du serveur
+Texte original
+## 2
+Vitesse des sous-titres
+Immédiat
+Attendre et traduire
+Cache de traduction
+Traduit dès que le texte apparaît.
+Attend que le texte soit complet (recommandé).
+## 3
+Bas
+Gauche
+Droite
+Tester
+Réinitialiser
+Quotas API restants
+Mois*
+car.
+req.
+Jour*
+Test en cours...
+Inactif — aucun quota
+* DeepL est en direct ; les autres sont comptés sur cet appareil.
+Actif
+Inactif
+Modifier
+Modifier
+Choisir
+Source
+Cloud
+Maintenez 2 ou 3 boutons ensemble
+Maintenez ~0,5 s pour enregistrer
+En attente des boutons...
+Conflit avec le raccourci UltraHand !
+Choisissez au moins 2 boutons
+Appuyez sur [B] seul pour annuler
+Enregistrer un raccourci perso
+Mettre à jour
+Dernière version
+La version installée est plus récente !
+Pas encore de version plus récente sur GitHub
+OVL et NRO seront mis à jour automatiquement.
+Installation d'OVL et NRO...
+Téléchargement de la mise à jour...
+N'éteignez pas la console
+Mise à jour terminée !
+Mis à jour
+Erreur de mise à jour
+Réinstaller
+Fermer et rouvrir
+Réessayer
+Traducteur instantané et en direct pour les jeux Nintendo Switch
+Aide
+Contact et assistance
+Chercher un appareil
+Quitter
+Défiler
+Retour
+Pas encore de version sur GitHub
+Mise à jour annulée
+réessayez plus tard
+## 4
+Configuration requise et mémoire
+Obligatoire : Ultrahand > + > System > Overlay Memory = 10 MB
+La Liste classique fonctionne aussi avec 6 Mo de mémoire.
+Raccourci en jeu
+Appuyez sur {0} en jeu pour traduire l'écran aussitôt.
+Les cadres restent affichés jusqu'au prochain appui sur {0}.
+Si l'écran a changé, le même appui traduit le nouveau texte.
+Traduction en direct
+Trouve et traduit le nouveau texte tout seul pendant que vous jouez.
+En mode direct, {0} met en pause ou reprend.
+Le texte déjà traduit vient de la carte SD, aussitôt et gratuitement.
+Modes de traduction
+Place la traduction sur le texte dans tout l'écran.
+Traduit seulement la zone que vous dessinez.
+Panneau latéral défilant qui demande peu de mémoire.
+Affiche l'original en haut et la traduction en dessous.
+Commandes de l'éditeur de zone
+Stick gauche
+Stick droit
+Déplacer
+Taille
+Tactile
+Dessiner
+Enregistrer
+Connexion téléphone / PC (la plus rapide)
+Meilleures performances : votre téléphone ou PC lit et traduit le texte.
+Installez et lancez TranslateNX sur le téléphone ou PC, sur le même réseau.
+Choisissez Avec PC / Téléphone dans l'overlay ; l'appareil est trouvé tout seul.
+Une fois connecté, vous pouvez aussi changer les paramètres de l'overlay depuis le téléphone ou PC.
+Limites gratuites des API
+1 000 requêtes gratuites par mois (OCR recommandé).
+500 requêtes gratuites par jour, sans carte.
+DeepL et Google Translate : 500 000 caractères gratuits par mois.
+## 5
+Retour
+OK
+Dessinez votre propre zone
+Menus, inventaire, panneaux
+6 Mo de RAM / peu de mémoire
+Se connecter
+Comment voulez-vous traduire ?
+Vous pouvez changer à tout moment dans le menu Connexion.
+Avec PC / Téléphone
+Recommandé
+Switch seule (cloud)
+Clé API requise
+Rapide, gratuit, sans clé API.
+Fonctionne directement sur la Switch (Vision / DeepL).
+Chercher sur le réseau
+Relancer la recherche
+Wi-Fi de la Switch non connecté
+App PC / Téléphone active
+Ouvrez l'app Bridge sur PC / Téléphone
+Recherche sur le réseau...
+Trouvé
+choisissez pour connecter
+Aucun appareil trouvé
+même Wi-Fi ?
+Utiliser le mode cloud
+Tester la connexion
+Aucun appareil associé
+appuyez sur Chercher un appareil
+Se connecte seul à l'app PC ou téléphone ouverte.
+Raccourci perso
+Enregistrer
+Raccourcis prédéfinis
+Vidé !
+entrées
+Comportement des sous-titres
+Vider le cache
+Les noms à ne pas traduire se règlent dans l'app PC / Téléphone.
+Saisissez vos clés dans l'app TranslateNX (hbmenu).
+Le plein écran demande Overlay Memory à 10 MB !
+Enregistrer et traduire
+Enregistrer la zone
+Aucun texte à l'écran
+Retour à la liste
+Masquer
+Liste
+Détail
+Jeu
+Glisser vers la gauche
+Connexion à Bridge
+Traduction...
+Erreur de traduction
+Lecture du texte...
+En pause
+Reprendre
+Pause
+Retraduire ou masquer
+Appuyez sur {0} pour traduire
+Alerte mémoire
+Overlay Memory trop faible !
+Mémoire détectée
+Espace libre
+Requis pour le plein écran
+Comment corriger
+Dans UltraHand, appuyez sur [+] > System > Overlay Memory, réglez 10 MB, puis redémarrez.
+Passer à la Liste classique (peu de RAM)
+Continuer avec la Liste classique (peu de RAM)
+Non connecté
+Traduire par raccourci
+Cible
+Zone
+Mémoire faible
+Réglez 10 MB dans UltraHand pour le plein écran
+ou utilisez la Liste classique.
+Arrêt...
+La capture est vide
+Délai dépassé
+l'image est peut-être trop grande
+Service indisponible
+Aucun texte dans l'image
+Clé API manquante
+Requête non valide
+vérifiez votre clé API
+vérifiez la langue
+l'API est-elle activée ?
+renouvelé demain
+Traduction annulée
+Paire de langues non prise en charge
+Texte trop long
+Une ligne n'a pas pu être traduite
+nouvel essai
+Limite du mois atteinte
+Mémoire insuffisante
+réglez Overlay Memory sur 10 MB
+Bridge
+Bridge injoignable
+ouvrez l'app PC / Téléphone
+Impossible de préparer la capture
+Service de capture indisponible
+Le jeu n'a pas fourni d'image
+## 6
+NOUVEAU
+Enregistré par Wi-Fi !
+API actives
+Scannez le QR, ou ouvrez cette adresse sur le même Wi-Fi et saisissez le code
+Les changements s'appliquent aussitôt sur la Switch.
+Fermer
+Vide
+[A] pour modifier
+Langues
+Appareil
+Langue
+Vérifiez votre connexion internet
+Scannez le QR code pour tous les liens
+Onglet
+L'overlay et cette app sont mis à jour ensemble ; vos paramètres et clés sont conservés.
+## 7
+Gratuit
+Hors ligne
+{0} langues
+internet requis
+fonctionne hors ligne
+Reconnaît seul toutes les écritures
+Clé API
+Clé API (vide pour un serveur local)
+Région
+Point de terminaison
+Modèle (vide : auto)
+Noms à garder (Link, Zelda...)
+sans clé
+limité par jour
+Traduction en direct
+Effacer
+En attente de la Switch
+Switch connectée
+Copié
+Les traductions apparaîtront ici dès que TranslateNX sera ouvert sur la Switch.
+Paramètres de la Switch
+Les changements s'appliquent aussitôt sur la Switch.
+L'overlay n'est pas connecté ; les changements s'appliqueront à la connexion.
+Ouvrez l'overlay TranslateNX sur la Switch pendant que cette app est lancée ; ses paramètres apparaîtront ici.
+TranslateNX 2.5.0 ou plus récent est requis sur la Switch.
+Langue de l'app
+Langue du système
+Démarrage impossible
+Pas de réponse
+Solde insuffisant
+Aucun modèle adapté, saisissez le nom du modèle
+Saisissez une adresse
+L'adresse doit commencer par http:// ou https://
+Une clé API n'est pas envoyée en http:// non chiffré ; utilisez https://
+vérifiez la région
+Impossible d'ouvrir le port {0}
+## 8
+Suspendre le téléchargement
+Reprendre le téléchargement
+Téléchargement en pause
+Téléchargement
+La traduction hors ligne ne fonctionne pas sur cet ordinateur
+Google est utilisé jusqu'à la fin du téléchargement
+Les modèles de traduction hors ligne se téléchargent en arrière-plan ({0} Mo, une seule fois). Vous pouvez continuer à traduire.
+Modèle hors ligne prêt
+Impossible de télécharger le modèle hors ligne
+Un nouvel essai se fera automatiquement.
+En attente de connexion
+Lecture
+Réseau
+Non installé
+Espace disque insuffisant ({0} Mo nécessaires)
+Le modèle hors ligne n'est pas téléchargé et il n'y a pas de connexion internet
+Le port {0} est déjà utilisé. TranslateNX est peut-être déjà ouvert : fermez l'autre fenêtre et réessayez.
+Plus tard
+Vérifier à l'ouverture de l'application
+Nouveautés
+L'application va se fermer puis se rouvrir toute seule.
+Installation en cours
+## 9
+Accueil
+Démarrer
+Arrêter
+Bridge est actif
+Touchez pour démarrer
+Utilisez le même Wi-Fi que la Switch
+Autoriser le fonctionnement en arrière-plan
+Autoriser
+Aucune traduction pour l'instant
+Bridge démarré
+Bridge arrêté
+OCR hors ligne utilisé
+traduction gratuite utilisée
+Pack de langue hors ligne prêt
+Téléchargement du pack de langue hors ligne
+Impossible de télécharger le pack de langue hors ligne
+Connectez-vous à internet pour le télécharger
+Garde Bridge actif quand l'écran est éteint.
+## 10
+Clés API
+API cloud
+API OCR
+API de traduction
+Sous-titre cinéma
+Cadre de couleur perso
+Code
+Modifier par Wi-Fi depuis un téléphone ou PC
+Ouvrir
+Saisissez le code à 6 chiffres affiché sur la Switch
+Code incorrect
+Enregistrée. Saisissez une nouvelle clé, ou - pour la supprimer
+Enregistrer
+Paramètres enregistrés !
+Bridge est facultatif : sans lui, la Switch traduit avec vos propres clés API.
+Source de traduction
+Mises à jour
+Vérifier
+Vérification sur GitHub...
+Version actuelle
+Vous êtes à jour !
+Nouvelle mise à jour disponible !
+Vos paramètres et clés API sont conservés.
+Mettre à jour
+Annuler
+Aucun fichier à télécharger dans cette version
+Impossible d'installer la mise à jour
+## 11
+Gardez cette app ouverte à l'écran : l'iPhone l'arrête en arrière-plan.
+La traduction hors ligne nécessite iOS 18 ou plus récent.
+La traduction hors ligne n'est pas disponible pour cette langue ; la version gratuite est utilisée.
+Télécharger le pack de langue
+La nouvelle version s'installe de la même façon que celle-ci.

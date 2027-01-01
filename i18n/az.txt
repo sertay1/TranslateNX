@@ -1,0 +1,378 @@
+## 1
+Ayarlar
+Görünüş
+Tam ekran
+Seçilmiş sahə
+Klassik siyahı
+Ekran sahəsi
+Qısayol
+Hədəf dil
+Tətbiqin dili
+Qutu üslubu
+Kino
+Öz rəngin
+Qutu rəngi
+Mətn rəngi
+Qeyri-şəffaflıq
+Yazı ölçüsü
+Qutu ölçüsü
+Qara
+Tünd göy
+Tünd boz
+Tünd bənövşəyi
+Tünd yaşıl
+Ağ
+Avto
+Sarı
+Mavi
+Yaşıl
+Kiçik
+Orta
+Böyük
+Yığcam
+Normal
+Yuxarı
+Açıq
+Bağlı
+Fərdi
+Qoşuldu
+Hazırdır
+PC / telefon
+Tərcümə
+Canlı
+Gözləyir
+Ünvan
+Qoşulmaq alınmadı
+Günlük limit doldu
+Boş cavab
+Gözlənilməz cavab
+Yanlış API açarı
+Giriş rədd edildi
+Sorğu limiti aşıldı
+Naməlum xəta
+Yükləmə alınmadı
+Yüklənən fayl zədəlidir
+Server xətası
+Orijinal mətn
+## 2
+Altyazı sürəti
+Dərhal
+Gözlə və tərcümə et
+Tərcümə keşi
+Mətn görünən kimi tərcümə et.
+Mətn tamamlanana qədər gözlə (tövsiyə olunur).
+## 3
+Aşağı
+Sol
+Sağ
+Yoxla
+Sıfırla
+Qalan API kvotaları
+Ay*
+simv.
+sorğu
+Gün*
+Yoxlanılır...
+Aktiv deyil — kvota yoxdur
+* DeepL canlıdır; digərləri bu cihazda sayılır.
+Aktiv
+Aktiv deyil
+Dəyiş
+Düzəlt
+Seç
+Mənbə
+Bulud
+2 və ya 3 düyməni eyni anda bas
+Yadda saxlamaq üçün ~0,5 san saxla
+Düymələr gözlənilir...
+UltraHand qısayolu ilə toqquşur!
+Ən azı 2 düymə seç
+Ləğv üçün tək [B] düyməsinə bas
+Öz qısayolunu qeyd et
+Yenilə
+Son versiya
+Quraşdırılmış versiya daha yenidir!
+GitHub-da hələ yeni versiya yoxdur
+OVL və NRO avtomatik yenilənəcək.
+OVL və NRO quraşdırılır...
+Yeniləmə paketi yüklənir...
+Konsolu söndürmə
+Yeniləmə tamamlandı!
+Yeniləndi
+Yeniləmə xətası
+Yenidən quraşdır
+Bağla və yenidən aç
+Yenidən cəhd et
+Nintendo Switch oyunları üçün ani və canlı tərcüməçi
+Kömək
+Əlaqə və dəstək
+Cihaz tap
+Çıxış
+Sürüşdür
+Geri qayıt
+GitHub-da hələ buraxılış yoxdur
+Yeniləmə ləğv edildi
+sonra yenidən cəhd et
+## 4
+Tələblər və yaddaş
+Vacib: Ultrahand > + > System > Overlay Memory = 10 MB
+Klassik siyahı 6 MB yaddaşla da işləyir.
+Oyundaxili qısayol
+Ekranı dərhal tərcümə etmək üçün oyunda {0} bas.
+Yenidən {0} basana qədər qutular ekranda qalır.
+Ekran dəyişibsə, eyni basış yeni mətni tərcümə edir.
+Canlı tərcümə
+Sən oynayarkən yeni mətni özü tapıb tərcümə edir.
+Canlı rejimdə dayandırmaq və ya davam etmək üçün {0} bas.
+Əvvəl tərcümə olunan mətn SD kartdan dərhal və pulsuz gəlir.
+Tərcümə rejimləri
+Tərcüməni bütün ekranda mətnin üstünə qoyur.
+Yalnız çəkdiyin sahəni tərcümə edir.
+Az yaddaş istəyən, sürüşən yan panel.
+Orijinal mətni üstdə, tərcüməsini altında göstərir.
+Sahə redaktorunun idarəsi
+Sol analoq
+Sağ analoq
+Köçür
+Ölçünü dəyiş
+Toxunma
+Çək
+Yadda saxla
+Telefon / PC bağlantısı (ən sürətli)
+Ən yaxşı performans: mətni telefon və ya PC oxuyub tərcümə edir.
+Eyni şəbəkədəki telefonda və ya PC-də TranslateNX quraşdırıb başlat.
+Overlay-də PC / telefon ilə seç; cihaz özü tapılır.
+Qoşulu olanda overlay ayarlarını telefondan və ya PC-dən də dəyişə bilərsən.
+Pulsuz API limitləri
+Ayda 1.000 pulsuz sorğu (tövsiyə olunan OCR).
+Gündə 500 pulsuz sorğu, kart lazım deyil.
+DeepL və Google Translate: ayda 500.000 pulsuz simvol.
+## 5
+Geri
+Oldu
+Öz sahəni çək
+Menyular, inventar, lövhələr
+6 MB RAM / az yaddaş
+Qoşul
+Necə tərcümə etmək istəyirsən?
+Bağlantı menyusundan istənilən vaxt dəyişə bilərsən.
+PC / telefon ilə
+Tövsiyə olunur
+Yalnız Switch (bulud)
+API açarı lazımdır
+Sürətli, pulsuz, API açarı lazım deyil.
+Birbaşa Switch-də işləyir (Vision / DeepL).
+Şəbəkədə tap
+Yenidən axtar
+Switch Wi-Fi-yə qoşulmayıb
+PC / telefon tətbiqi işləyir
+PC / telefonda Bridge tətbiqini aç
+Şəbəkə axtarılır...
+Tapıldı
+qoşulmaq üçün seç
+Cihaz tapılmadı
+eyni Wi-Fi?
+Bulud rejimindən istifadə et
+Bağlantını yoxla
+Qoşulmuş cihaz yoxdur
+Cihaz tap düyməsinə bas
+İşləyən PC və ya telefon tətbiqinə özü qoşulur.
+Öz qısayolun
+Qeyd et
+Hazır qısayollar
+Təmizləndi!
+qeyd
+Altyazı davranışı
+Keşi təmizlə
+Tərcümə olunmayacaq adlar PC / telefon tətbiqində təyin edilir.
+Açarlarını TranslateNX tətbiqində daxil et (hbmenu).
+Tam ekran üçün Overlay Memory 10 MB olmalıdır!
+Saxla və tərcümə et
+Sahəni saxla
+Ekranda mətn tapılmadı
+Siyahıya qayıt
+Gizlət
+Siyahı
+Təfərrüat
+Oyun
+Sola sürüşdür
+Bridge-ə qoşulur
+Tərcümə olunur...
+Tərcümə xətası
+Mətn oxunur...
+Dayandırılıb
+Davam et
+Fasilə
+Yenidən tərcümə et və ya gizlət
+Tərcümə üçün {0} bas
+Yaddaş xəbərdarlığı
+Overlay Memory çox azdır!
+Aşkarlanan yaddaş
+Boş yaddaş
+Tam ekran üçün lazımdır
+Necə düzəltməli
+UltraHand-də [+] > System > Overlay Memory bölməsində 10 MB seç, sonra yenidən başlat.
+Klassik siyahıya keç (az RAM)
+Klassik siyahı ilə davam et (az RAM)
+Qoşulmayıb
+Qısayolla tərcümə
+Hədəf
+Sahə
+Az yaddaş
+Tam ekran üçün UltraHand-də 10 MB seç
+və ya klassik siyahıdan istifadə et.
+Dayandırılır...
+Ekran görüntüsü boşdur
+Sorğunun vaxtı bitdi
+şəkil çox böyük ola bilər
+Xidmət əlçatan deyil
+Şəkildə mətn tapılmadı
+API açarı yoxdur
+Yanlış sorğu
+API açarını yoxla
+dili yoxla
+API aktivdir?
+sabah sıfırlanır
+Tərcümə ləğv edildi
+Dil cütü dəstəklənmir
+Mətn çox uzundur
+Bir sətir tərcümə edilə bilmədi
+yenidən cəhd edilir
+Aylıq limit doldu
+Yaddaş çatmır
+Overlay Memory dəyərini 10 MB et
+Bridge
+Bridge əlçatan deyil
+PC / telefon tətbiqini aç
+Ekran görüntüsü hazırlana bilmədi
+Ekran görüntüsü xidməti əlçatan deyil
+Oyun görüntü vermədi
+## 6
+YENİ
+Wi-Fi ilə saxlanıldı!
+API aktivdir
+QR-ı skan et və ya eyni Wi-Fi-də bu ünvanı açıb kodu daxil et
+Dəyişikliklər Switch-də dərhal tətbiq olunur.
+Bağla
+Boş
+Düzəltmək üçün [A] bas
+Dil
+Cihaz
+Dil
+İnternet bağlantını yoxla
+Bütün keçidlər üçün QR kodu skan et
+Vərəq
+Overlay və bu tətbiq birlikdə yenilənir; ayarların və açarların qorunur.
+## 7
+Pulsuz
+Oflayn
+{0} dil
+internet lazımdır
+internetsiz işləyir
+Bütün yazıları özü oxuyur
+API açarı
+API açarı (yerli server üçün boş burax)
+Region
+Son nöqtə
+Model (boş: avtomatik)
+Saxlanılan adlar (Link, Zelda...)
+açar lazım deyil
+günlük limit
+Canlı tərcümə
+Təmizlə
+Switch gözlənilir
+Switch qoşuldu
+Kopyalandı
+Switch-də TranslateNX açılanda tərcümələr burada görünəcək.
+Switch ayarları
+Dəyişikliklər Switch-də dərhal tətbiq olunur.
+Overlay indi qoşulu deyil; dəyişikliklər qoşulanda tətbiq olunacaq.
+Bu tətbiq işləyərkən Switch-də TranslateNX overlay-ini aç; ayarları burada görünəcək.
+Switch-də TranslateNX 2.5.0 və ya daha yeni versiya lazımdır.
+Tətbiqin dili
+Sistem dili
+Başladıla bilmədi
+Cavab yoxdur
+Balans çatmır
+Uyğun model tapılmadı, modelin adını yaz
+Ünvan daxil et
+Ünvan http:// və ya https:// ilə başlamalıdır
+API açarı şifrələnməmiş http:// ilə göndərilmir; https:// istifadə et
+regionu yoxla
+{0} portu açıla bilmədi
+## 8
+Yükləməni dayandır
+Yükləməyə davam et
+Yükləmə dayandırılıb
+Yüklənir
+Oflayn tərcümə bu kompüterdə işləmir
+Yükləmə bitənə qədər Google istifadə olunur
+Oflayn tərcümə modelləri arxa fonda yüklənir ({0} MB, bir dəfə). Tərcüməyə davam edə bilərsən.
+Oflayn model hazırdır
+Oflayn model yüklənə bilmədi
+Özü yenidən cəhd edəcək.
+Bağlantı gözlənilir
+Oxuma
+Şəbəkə
+Quraşdırılmayıb
+Diskdə yer çatmır ({0} MB lazımdır)
+Oflayn model yüklənməyib və internet bağlantısı yoxdur
+{0} portu istifadə olunur. TranslateNX artıq açıq ola bilər: digər pəncərəni bağlayıb yenidən cəhd et.
+Sonra
+Tətbiq açılanda yoxla
+Yeniliklər
+Tətbiq bağlanıb özü yenidən açılacaq.
+Quraşdırılır
+## 9
+Ana səhifə
+Başlat
+Dayandır
+Bridge açıqdır
+Başlatmaq üçün toxun
+Switch ilə eyni Wi-Fi-dən istifadə et
+Arxa fonda işləməyə icazə ver
+İcazə ver
+Hələ tərcümə yoxdur
+Bridge başladı
+Bridge dayandı
+oflayn OCR istifadə olunur
+pulsuz tərcümə istifadə olunur
+Oflayn dil paketi hazırdır
+Oflayn dil paketi yüklənir
+Oflayn dil paketi yüklənə bilmədi
+Yükləmək üçün internetə qoşul
+Ekran sönülü olanda da Bridge işləyir.
+## 10
+API açarları
+Bulud API
+OCR API
+Tərcümə API
+Kino altyazısı
+Öz rəngində qutu
+Kod
+Wi-Fi ilə telefondan və ya PC-dən düzəlt
+Aç
+Switch-də görünən 6 rəqəmli kodu daxil et
+Kod yanlışdır
+Saxlanılıb. Dəyişmək üçün yaz, silmək üçün - daxil et
+Dəyişiklikləri saxla
+Ayarlar saxlanıldı!
+Bridge məcburi deyil: onsuz Switch sənin API açarlarınla tərcümə edir.
+Tərcümə mənbəyi
+Yeniləmələr
+Yoxla
+GitHub yoxlanılır...
+Cari versiya
+Ən son versiyadasan!
+Yeni yeniləmə var!
+Ayarların və API açarların qorunur.
+İndi yenilə
+Ləğv et
+Buraxılışda yüklənəcək fayl yoxdur
+Yeniləmə quraşdırıla bilmədi
+## 11
+Bu tətbiqi ekranda açıq saxlayın: iPhone arxa fondakı tətbiqi dayandırır.
+Oflayn tərcümə üçün iOS 18 və ya daha yenisi lazımdır.
+Bu dildə oflayn tərcümə yoxdur; pulsuz tərcümə istifadə olunur.
+Dil paketini endir
+Yeni versiya bu versiya ilə eyni yolla quraşdırılır.

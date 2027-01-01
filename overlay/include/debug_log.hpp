@@ -2,6 +2,7 @@
 #include <switch.h>
 #include <cstdio>
 #include <cstdarg>
+#include <cstring>
 #include <ctime>
 #include <mutex>
 #include <malloc.h>
@@ -21,6 +22,37 @@ inline constexpr const char* kLogDir     = "sdmc:/config/translate";
 inline constexpr const char* kLogPath    = "sdmc:/config/translate/debug.log";
 inline constexpr const char* kOldLogPath = "sdmc:/config/translate/debug.old.log";
 inline constexpr size_t      kMaxLogSize = 64 * 1024; // 64 KB otomatik rotasyon sınırı
+
+// Her satırda SD aç/yaz/kapat canlı modda gecikme yaratıyordu -> satırlar RAM'de birikir;
+// tampon dolunca, 5 sn geçince veya hata/başlat/durdur satırında dosyaya yazılır.
+inline char   g_buf[4096];
+inline size_t g_bufLen      = 0;
+inline u64    g_lastFlushMs = 0;
+
+inline void flushLocked() {
+    if (g_bufLen == 0) return;
+    struct stat st{};
+    if (stat(kLogPath, &st) == 0 && static_cast<size_t>(st.st_size) >= kMaxLogSize) {
+        std::remove(kOldLogPath);
+        std::rename(kLogPath, kOldLogPath);
+    }
+    FILE* f = std::fopen(kLogPath, "a");
+    if (!f) {
+        mkdir("sdmc:/config", 0777);
+        mkdir(kLogDir, 0777);
+        f = std::fopen(kLogPath, "a");
+    }
+    if (f) {
+        std::fwrite(g_buf, 1, g_bufLen, f);
+        std::fclose(f);
+    }
+    g_bufLen = 0;
+}
+
+inline void flush() {
+    std::lock_guard<std::mutex> lk(g_mutex);
+    flushLocked();
+}
 
 inline void getRamKB(u64& outFreeKB, u64& outTotalKB) {
     u64 totalB = (fake_heap_end > fake_heap_start)
@@ -72,22 +104,14 @@ inline void log(const char* tag, const char* fmt, ...) {
     if (len <= 0) return;
     if (static_cast<size_t>(len) >= sizeof(line)) len = static_cast<int>(sizeof(line) - 1);
 
-    struct stat st{};
-    if (stat(kLogPath, &st) == 0 && static_cast<size_t>(st.st_size) >= kMaxLogSize) {
-        std::remove(kOldLogPath);
-        std::rename(kLogPath, kOldLogPath);
-    }
+    if (g_bufLen + static_cast<size_t>(len) > sizeof(g_buf)) flushLocked();
+    std::memcpy(g_buf + g_bufLen, line, static_cast<size_t>(len));
+    g_bufLen += static_cast<size_t>(len);
 
-    FILE* f = std::fopen(kLogPath, "a");
-    if (!f) {
-        mkdir("sdmc:/config", 0777);
-        mkdir(kLogDir, 0777);
-        f = std::fopen(kLogPath, "a");
-    }
-    if (f) {
-        std::fwrite(line, 1, static_cast<size_t>(len), f);
-        std::fflush(f);
-        std::fclose(f);
+    const bool urgent = tag && (std::strcmp(tag, "ERR") == 0 || std::strcmp(tag, "WORK") == 0 || std::strcmp(tag, "RAM") == 0);
+    if (urgent || upMs - g_lastFlushMs >= 5000) {
+        flushLocked();
+        g_lastFlushMs = upMs;
     }
 }
 

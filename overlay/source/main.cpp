@@ -13,6 +13,12 @@
 #include "usage_tracker.hpp"
 #include "debug_log.hpp"
 #include "rtl_shaper.hpp"
+#include "box_layout.hpp"
+#include "bridge_client.hpp"
+#include "i18n.hpp"
+#include "settings_sync.hpp"
+#include "key_page.hpp"
+#include "qrcodegen.h"
 #include <cJSON.h>
 
 #include <string>
@@ -22,11 +28,13 @@
 #include <mutex>
 #include <algorithm>
 #include <deque>
+#include <functional>
 #include <unordered_map>
 #include <switch.h>
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <malloc.h>
 
@@ -36,6 +44,38 @@ struct OverlayMemoryInfo {
     u64 usedBytes  = 0;
     u64 freeBytes  = 0; // Sistem boş + allocator serbest bloklar
 };
+
+// ─── Görüntü tamponu için ayrılmış tek parça alan ───────────────────────────
+// Tam ekran tamponu 3840 KB'lık TEK PARÇA yer ister. Menüye dönüp yeniden açarken araya giren küçük kayıtlar
+// yığını böldüğü için toplam boş yer yetse bile açılamıyordu. Alan açılışta bir kez ayrılır; menü tamponu da
+// (1376 KB) buradan verilir, böylece parçalanma tam ekranı hiç engelleyemez.
+constexpr size_t kFrameArenaBytes = 1280u * 2u * 768u * 2u;   // satır 2560 bayt, yükseklik 128'in katı (768), 2 tampon
+constexpr size_t kFrameArenaMin   = 1024u * 1024u;            // daha küçük istekler (soket, iş parçacığı) yığından
+static void*             s_frameArena = nullptr;
+static std::atomic<bool> s_frameArenaBusy{false};
+
+static void reserveFrameArena() {
+    if (s_frameArena || fake_heap_end <= fake_heap_start) return;
+    // 10 MB'ın altındaki ayarlarda tam ekran zaten yok: yer Klasik Liste'ye kalsın
+    if (static_cast<u64>(fake_heap_end - fake_heap_start) < 7000ULL * 1024ULL) return;
+    s_frameArena = memalign(0x1000, kFrameArenaBytes);
+}
+
+// libnx'in ayırıcıları (WEAK) — yalnızca görüntü tamponu isteği alana yönlendirilir
+extern "C" {
+void* __libnx_alloc(size_t size) { return std::malloc(size); }
+void* __libnx_aligned_alloc(size_t alignment, size_t size) {
+    if (s_frameArena && size >= kFrameArenaMin && size <= kFrameArenaBytes && alignment <= 0x1000 &&
+        !s_frameArenaBusy.exchange(true, std::memory_order_acq_rel)) {
+        return s_frameArena;
+    }
+    return memalign(alignment, (size + alignment - 1) & ~(alignment - 1));
+}
+void __libnx_free(void* p) {
+    if (p && p == s_frameArena) { s_frameArenaBusy.store(false, std::memory_order_release); return; }
+    std::free(p);
+}
+}
 
 static OverlayMemoryInfo getOverlayMemoryInfo() {
     OverlayMemoryInfo info;
@@ -58,17 +98,11 @@ static bool isLowOverlayMemory() {
 }
 
 static bool hasEnoughRamForFullscreen() {
+    if (isLowOverlayMemory()) return false;
+    if (s_frameArena) return true; // yer açılışta ayrıldı
+    // Alan ayrılamadıysa: menü tamponu (1376 KB) kapanıp 3840 KB açılır -> net ek ihtiyaç ~2.4 MB
     auto info = getOverlayMemoryInfo();
-    if (info.totalBytes > 0 && info.totalBytes < (7000ULL * 1024ULL)) {
-        return false;
-    }
-    // 448x720 menü çift tamponu (1.44 MB) kapatılıp 1280x720 (3.84 MB) açılır -> net ek ihtiyaç 2.40 MB!
-    // Kalıcı 512 KB + imza havuzu (~662 KB) zaten initServices'te ayrıldığı için menüde 2.7 MB boş heap yeterlidir.
-    if (!tsl::gfx::Renderer::get().isFullscreenMode() &&
-        info.freeBytes > 0 && info.freeBytes < (2700ULL * 1024ULL)) {
-        return false;
-    }
-    return true;
+    return tsl::gfx::Renderer::get().isFullscreenMode() || info.freeBytes == 0 || info.freeBytes >= (2700ULL * 1024ULL);
 }
 
 static std::string formatMemoryMB(u64 bytes) {
@@ -81,16 +115,39 @@ static std::string formatMemoryMB(u64 bytes) {
 // ─── Global durum ─────────────────────────────────────────────────────────
 static Config g_config;
 
+// ─── Yardımcı Fonksiyon: UI Çevirisi ─────────────────────────────────────
+static std::string L(const std::string& tr, const std::string& en) {
+    return g_config.uiLang == "TR" ? tr : I18n::text(g_config.uiLang, en);
+}
+
+// "{0}" yerine arg konur
+static std::string Lf(const std::string& tr, const std::string& en, const std::string& arg) {
+    return I18n::fill(L(tr, en), arg);
+}
+
+// Arapça / Farsça / Hintçe metin çizilmeden hemen önce sıraya konur (dil listesindeki adlar her arayüzde böyledir).
+// Baştaki boşluklar satır simgesinin payıdır: sağdan sola yazıda sona kaymasın
+static bool shapeUiText(const std::string& in, std::string& out) {
+    const size_t pad = std::min(in.find_first_not_of(' '), in.size());
+    out = in.substr(0, pad) + RtlShaper::shapeLineForDisplay(in.substr(pad));
+    return out != in;
+}
+
 static void reloadConfigFromDisk() {
     g_config = ConfigManager::load();
+    using Fonts = tsl::gfx::FontManager;
+    tsl::gfx::Renderer::s_textShaper = shapeUiText;
+    RtlShaper::s_engine = SdFonts::shape;
+    Fonts::s_ownAlphabetUi   = UiFonts::languageNeedsAlphabet(g_config.uiLang, Fonts::primaryHas);
+    Fonts::s_ownAlphabetText = UiFonts::languageNeedsAlphabet(g_config.dstLang, Fonts::primaryHas);
+    ult::BACK = L("Geri", "Back");
+    ult::OK   = L("Tamam", "OK");
     UsageTracker::syncApiKeys(g_config.ocrApiKey, g_config.visionApiKey,
                               g_config.googleTransApiKey, g_config.deeplApiKey);
 }
 
-// ─── Yardımcı Fonksiyon: UI Çevirisi ─────────────────────────────────────
-static std::string L(const std::string& tr, const std::string& en) {
-    return g_config.uiLang == "EN" ? en : tr;
-}
+// Uzaktan (PC / telefon) değişen ayarları arayüze uygular. true: görünüm yenilenmeli
+static bool applyRemoteSettings();
 
 // ─── Görünüm Renk Yardımcıları (RGBA4444: her kanal 0..15) ───────────────
 static u8 opacityPercentToAlpha4(int pct) {
@@ -132,9 +189,10 @@ static std::string getBoxColorLabel(const std::string& c) {
 }
 
 static std::string getTextColorLabel(const std::string& c) {
+    if (c == "auto")   return L("Otomatik", "Auto");
     if (c == "yellow") return L("Sarı", "Yellow");
-    if (c == "cyan")   return L("Açık Mavi", "Cyan");
-    if (c == "green")  return L("Açık Yeşil", "Light Green");
+    if (c == "cyan")   return L("Mavi", "Blue");
+    if (c == "green")  return L("Yeşil", "Green");
     if (c == "black")  return L("Siyah", "Black");
     return L("Beyaz", "White");
 }
@@ -144,6 +202,16 @@ static std::string getFontScaleLabel(const std::string& s) {
     if (s == "medium") return L("Orta", "Medium");
     if (s == "large")  return L("Büyük", "Large");
     return L("Otomatik", "Auto");
+}
+
+static std::string getBoxPadLabel(const std::string& s) {
+    if (s == "compact") return L("Sıkı", "Compact");
+    if (s == "large")   return L("Geniş", "Large");
+    return L("Normal", "Normal");
+}
+
+static std::string getOverlayStyleLabel(const std::string& s) {
+    return s == "classic" ? L("Özel Renk", "Custom Color") : L("Sinema", "Cinema");
 }
 
 static std::string getTranslateModeLabel(const std::string& m) {
@@ -207,7 +275,7 @@ static std::string formatButtonMask(u64 mask, bool compact = false) {
                 else if (d.bit == HidNpadButton_Right) out += "\u2192";
                 else out += d.labelEN;
             } else {
-                out += (g_config.uiLang == "EN") ? d.labelEN : d.labelTR;
+                out += L(d.labelTR, d.labelEN);
             }
         }
     }
@@ -273,7 +341,7 @@ static std::string getQuickHotkeyLabel(const std::string& hk) {
     if (hk == "l_r_y")     return "L+R+Y";
     if (hk == "zl_zr_y")   return "ZL+ZR+Y";
     if (hk == "l_r_minus") return "L+R+[-]";
-    if (hk == "zl_dup")    return L("ZL+Yukarı", "ZL+Up");
+    if (hk == "zl_dup")    return "ZL+" + L("Yukarı", "Up");
     if (hk == "l_r")       return "L+R";
     if (hk == "l_zr")      return "L+ZR";
     if (hk == "zl_zr")     return "ZL+ZR";
@@ -297,12 +365,31 @@ static std::string getUltraHandComboLabel() {
     return getUltraHandComboRaw();
 }
 
-// ─── Kalıcı + Satır Bazlı Çeviri Önbelleği (160 kayıt, SD + RAM — Sıfır Tekrar Token!) ───
+// ─── Kalıcı + satır bazlı çeviri önbelleği (300 kayıt, SD + RAM, en eski kullanılan silinir) ───
 static std::mutex g_transCacheMutex;
 static std::unordered_map<std::string, std::string> g_transCache;
 static std::deque<std::string> g_transCacheOrder;
-static constexpr size_t MAX_TRANS_CACHE_ENTRIES = 160;
+static constexpr size_t MAX_TRANS_CACHE_ENTRIES = 300;
 static constexpr const char* TRANS_CACHE_PATH = "sdmc:/config/translate/cache.tsv";
+static int g_transCacheDirty = 0; // SD'ye henüz yazılmamış yeni kayıt sayısı (g_transCacheMutex ile korunur)
+
+// Motor kimliği anahtara dahil: MyMemory'nin çevirisi DeepL'e geçince geri gelmesin
+static const char* cacheEngineTag(TranslateApi api) {
+    if (api == TranslateApi::DeepL)       return "d|";
+    if (api == TranslateApi::GoogleCloud) return "g|";
+    return "m|";
+}
+
+static void putTranslationLocked(const std::string& key, const std::string& val) {
+    if (g_transCache.find(key) == g_transCache.end()) {
+        while (g_transCacheOrder.size() >= MAX_TRANS_CACHE_ENTRIES) {
+            g_transCache.erase(g_transCacheOrder.front());
+            g_transCacheOrder.pop_front();
+        }
+        g_transCacheOrder.push_back(key);
+    }
+    g_transCache[key] = val;
+}
 
 static std::string sanitizeCacheField(const std::string& s) {
     std::string out;
@@ -318,26 +405,27 @@ static void loadTranslationCacheFromDisk() {
     std::lock_guard<std::mutex> lk(g_transCacheMutex);
     FILE* f = std::fopen(TRANS_CACHE_PATH, "rb");
     if (!f) return;
-    char lineBuf[1536];
-    while (std::fgets(lineBuf, sizeof(lineBuf), f)) {
-        size_t len = std::strlen(lineBuf);
-        while (len > 0 && (lineBuf[len - 1] == '\r' || lineBuf[len - 1] == '\n')) {
-            lineBuf[--len] = '\0';
+    // Satır uzunluğu sınırsız: sabit tampon uzun kayıtları ortadan bölüp bozuk anahtar üretiyordu
+    std::string line;
+    auto consume = [&]() {
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t tab = line.find('\t');
+        // "d|", "g|", "m|" öneki olmayan eski kayıtların hangi motordan geldiği bilinmiyor -> yükleme
+        const bool tagged = line.size() > 2 && line[1] == '|' && (line[0] == 'd' || line[0] == 'g' || line[0] == 'm');
+        if (tagged && tab != std::string::npos && tab + 1 < line.size()) {
+            putTranslationLocked(line.substr(0, tab), line.substr(tab + 1));
         }
-        char* tab = std::strchr(lineBuf, '\t');
-        if (!tab || tab == lineBuf || *(tab + 1) == '\0') continue;
-        *tab = '\0';
-        std::string key(lineBuf);
-        std::string val(tab + 1);
-        if (g_transCache.find(key) == g_transCache.end()) {
-            if (g_transCacheOrder.size() >= MAX_TRANS_CACHE_ENTRIES) {
-                g_transCache.erase(g_transCacheOrder.front());
-                g_transCacheOrder.pop_front();
-            }
-            g_transCacheOrder.push_back(key);
+        line.clear();
+    };
+    char buf[1024];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+        for (size_t i = 0; i < n; ++i) {
+            if (buf[i] == '\n') consume();
+            else line += buf[i];
         }
-        g_transCache[std::move(key)] = std::move(val);
     }
+    consume();
     std::fclose(f);
 }
 
@@ -379,6 +467,27 @@ static void saveTranslationCacheToDiskLocked() {
     }
 }
 
+// Kutular ekrana basıldıktan SONRA çağrılır; en az minNew yeni kayıt varsa SD'ye yazar
+static void flushTranslationCache(int minNew) {
+    std::lock_guard<std::mutex> lk(g_transCacheMutex);
+    if (g_transCacheDirty < minNew || g_transCacheDirty == 0) return;
+    saveTranslationCacheToDiskLocked();
+    g_transCacheDirty = 0;
+}
+
+static size_t getTranslationCacheCount() {
+    std::lock_guard<std::mutex> lk(g_transCacheMutex);
+    return g_transCache.size();
+}
+
+static void clearTranslationCache() {
+    std::lock_guard<std::mutex> lk(g_transCacheMutex);
+    g_transCache.clear();
+    g_transCacheOrder.clear();
+    g_transCacheDirty = 0;
+    std::remove(TRANS_CACHE_PATH);
+}
+
 static std::string normalizeTextCompact(const std::string& src) {
     std::string out;
     out.reserve(src.size());
@@ -417,15 +526,22 @@ static TranslateResult translateLinesCached(const std::vector<std::string>& line
                 out.translatedLines[i] = "";
                 continue;
             }
-            std::string key = cfg.dstLang + "|" + norm;
-            auto it = g_transCache.find(key);
-            if (it != g_transCache.end()) {
-                out.translatedLines[i] = it->second;
-            } else {
-                missIndices.push_back(i);
-                missLines.push_back(lines[i]);
-                missKeys.push_back(std::move(key));
+            std::string key = cacheEngineTag(cfg.translateApi) + cfg.dstLang + "|" + norm;
+            if (cfg.translationCacheEnabled) {
+                auto it = g_transCache.find(key);
+                if (it != g_transCache.end()) {
+                    out.translatedLines[i] = it->second;
+                    auto pos = std::find(g_transCacheOrder.begin(), g_transCacheOrder.end(), key);
+                    if (pos != g_transCacheOrder.end()) {
+                        g_transCacheOrder.erase(pos);
+                        g_transCacheOrder.push_back(key);
+                    }
+                    continue;
+                }
             }
+            missIndices.push_back(i);
+            missLines.push_back(lines[i]);
+            missKeys.push_back(std::move(key));
         }
     }
 
@@ -439,7 +555,7 @@ static TranslateResult translateLinesCached(const std::vector<std::string>& line
     if (cfg.translateApi == TranslateApi::DeepL) {
         if (cfg.deeplApiKey.empty()) {
             out.errorMsgTR = "Çeviri Hatası: DeepL API key girilmemiş";
-            out.errorMsgEN = "Translation Error: DeepL API key is missing";
+            out.errorMsgEN = "DeepL: API key missing";
             return out;
         }
         std::string deeplTarget = cfg.dstLang;
@@ -448,7 +564,7 @@ static TranslateResult translateLinesCached(const std::vector<std::string>& line
     } else if (cfg.translateApi == TranslateApi::GoogleCloud) {
         if (cfg.googleTransApiKey.empty()) {
             out.errorMsgTR = "Çeviri Hatası: Google Cloud API key girilmemiş";
-            out.errorMsgEN = "Translation Error: Google Cloud API key is missing";
+            out.errorMsgEN = "Google Cloud Translate: API key missing";
             return out;
         }
         apiRes = Translate::runGoogleCloud(missLines, cfg.googleTransApiKey, cfg.dstLang);
@@ -457,6 +573,7 @@ static TranslateResult translateLinesCached(const std::vector<std::string>& line
     }
 
     if (!apiRes.success) {
+        out.transient  = apiRes.transient;
         out.errorMsgTR = apiRes.errorMsgTR;
         out.errorMsgEN = apiRes.errorMsgEN;
         return out;
@@ -464,24 +581,13 @@ static TranslateResult translateLinesCached(const std::vector<std::string>& line
 
     {
         std::lock_guard<std::mutex> lk(g_transCacheMutex);
-        bool addedAny = false;
         for (size_t k = 0; k < missIndices.size(); ++k) {
             std::string translated = (k < apiRes.translatedLines.size()) ? apiRes.translatedLines[k] : "";
-            out.translatedLines[missIndices[k]] = translated;
-            if (!translated.empty()) {
-                if (g_transCache.find(missKeys[k]) == g_transCache.end()) {
-                    if (g_transCacheOrder.size() >= MAX_TRANS_CACHE_ENTRIES) {
-                        g_transCache.erase(g_transCacheOrder.front());
-                        g_transCacheOrder.pop_front();
-                    }
-                    g_transCacheOrder.push_back(missKeys[k]);
-                }
-                g_transCache[missKeys[k]] = translated;
-                addedAny = true;
+            if (!translated.empty() && cfg.translationCacheEnabled) {
+                putTranslationLocked(missKeys[k], translated);
+                ++g_transCacheDirty;
             }
-        }
-        if (addedAny) {
-            saveTranslationCacheToDiskLocked();
+            out.translatedLines[missIndices[k]] = std::move(translated);
         }
     }
 
@@ -772,8 +878,64 @@ static void drawTranslateNxLogo(tsl::gfx::Renderer* r, s32 x, s32 y, bool large 
     }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// CANLI KÖPRÜ DURUM & GECİKME PAYLAŞIMI (Başlık rozeti + Bağlantı ekranı)
+// ═══════════════════════════════════════════════════════════════════════════
+static std::atomic<int>      g_bridgeConnState{0};   // 0=bilinmiyor, 1=bağlı, -1=yok/hata
+static std::atomic<unsigned> g_bridgeLastTotalMs{0};
+static std::atomic<unsigned> g_bridgeLastOcrMs{0};
+static std::atomic<unsigned> g_bridgeLastTrMs{0};
+static std::mutex            g_bridgeMetaMtx;
+static std::string           g_bridgeDeviceName;
+static std::string           g_bridgeEngineLabel;
+
+static void recordBridgeOnline(const std::string& name, const std::string& ocr, const std::string& tr) {
+    g_bridgeConnState.store(1, std::memory_order_release);
+    std::lock_guard<std::mutex> lk(g_bridgeMetaMtx);
+    if (!name.empty()) g_bridgeDeviceName = name;
+    if (!ocr.empty() || !tr.empty()) {
+        g_bridgeEngineLabel = ocr + (ocr.empty() || tr.empty() ? "" : " + ") + tr;
+    }
+}
+
+static void recordBridgeLatency(unsigned ocrMs, unsigned trMs, unsigned totalMs) {
+    g_bridgeConnState.store(1, std::memory_order_release);
+    if (ocrMs > 0)   g_bridgeLastOcrMs.store(ocrMs, std::memory_order_release);
+    if (trMs > 0)    g_bridgeLastTrMs.store(trMs, std::memory_order_release);
+    if (totalMs > 0) g_bridgeLastTotalMs.store(totalMs, std::memory_order_release);
+}
+
+static void recordBridgeOffline() {
+    g_bridgeConnState.store(-1, std::memory_order_release);
+}
+
+static void clearBridgeRuntimeState() {
+    g_bridgeConnState.store(0, std::memory_order_release);
+    g_bridgeLastTotalMs.store(0, std::memory_order_release);
+    g_bridgeLastOcrMs.store(0, std::memory_order_release);
+    g_bridgeLastTrMs.store(0, std::memory_order_release);
+    std::lock_guard<std::mutex> lk(g_bridgeMetaMtx);
+    g_bridgeDeviceName.clear();
+    g_bridgeEngineLabel.clear();
+}
+
+static std::string getBridgeDeviceDisplay() {
+    {
+        std::lock_guard<std::mutex> lk(g_bridgeMetaMtx);
+        if (!g_bridgeDeviceName.empty()) return g_bridgeDeviceName;
+    }
+    if (!g_config.bridgeUrl.empty()) return BridgeClient::shortHostLabel(g_config.bridgeUrl);
+    return "";
+}
+
+static std::string getBridgeEngineDisplay() {
+    std::lock_guard<std::mutex> lk(g_bridgeMetaMtx);
+    return g_bridgeEngineLabel;
+}
+
 class BrandedOverlayFrame : public tsl::elm::OverlayFrame {
     std::string m_brandTitle;
+    bool        m_showModeBadge = false;
 
 public:
     BrandedOverlayFrame(const std::string& title,
@@ -784,6 +946,10 @@ public:
 
     void setTitle(const std::string& t) {
         m_brandTitle = t;
+    }
+
+    void setShowModeBadge(bool show) {
+        m_showModeBadge = show;
     }
 
     bool onTouch(tsl::elm::TouchEvent event, s32 currX, s32 currY, s32 prevX, s32 prevY, s32 initialX, s32 initialY) override {
@@ -797,6 +963,7 @@ public:
     }
 
     void draw(tsl::gfx::Renderer* r) override {
+        applyRemoteSettings();
         tsl::elm::OverlayFrame::draw(r);
 
         const s32 rightEdge = (tsl::cfg::FramebufferWidth > 448 && ult::useRightAlignment)
@@ -827,7 +994,7 @@ public:
             titleFs -= 2;
         }
         r->drawString(m_brandTitle, false, titleX, 49, titleFs, tsl::defaultOverlayColor, availTitleW);
-        r->drawString("V2.0.0", false, titleX + 1, 73, 15, tsl::bannerVersionTextColor);
+        r->drawString("V" TNX_VERSION, false, titleX + 1, 73, 15, tsl::bannerVersionTextColor);
 
         // Sol tarafta parlayan turkuaz-beyaz yıldız/elmas ikonu
         const s32 sx = startX + 4;
@@ -1119,7 +1286,7 @@ public:
         auto* frame = new BrandedOverlayFrame(L("Hedef Dil", "Target Language"));
         auto* list  = new tsl::elm::List();
 
-        std::vector<std::string> apis = {"AF", "SQ", "AM", "AR", "HY", "AZ", "EU", "BE", "BN", "BS", "BG", "CA", "CEB", "NY", "ZH", "CO", "HR", "CS", "DA", "NL", "EN", "EO", "ET", "TL", "FI", "FR", "FY", "GL", "KA", "DE", "EL", "GU", "HT", "HA", "HAW", "IW", "HI", "HMN", "HU", "IS", "IG", "ID", "GA", "IT", "JA", "JW", "KN", "KK", "KM", "KO", "KY", "LO", "LA", "LV", "LT", "LB", "MK", "MG", "MS", "ML", "MT", "MI", "MR", "MN", "MY", "NE", "NO", "PS", "FA", "PL", "PT", "PA", "RO", "RU", "SM", "GD", "SR", "ST", "SN", "SD", "SI", "SK", "SL", "SO", "ES", "SU", "SW", "SV", "TG", "TA", "TE", "TH", "TR", "UK", "UR", "UZ", "VI", "CY", "XH", "YI", "YO", "ZU"};
+        std::vector<std::string> apis(std::begin(I18n::kTargets), std::end(I18n::kTargets));
 
         // Türkçe her zaman en üstte (1. sırada), diğer tüm diller alfabetik!
         std::sort(apis.begin(), apis.end(), [](const std::string& a, const std::string& b) {
@@ -1137,6 +1304,8 @@ public:
                     if (g_config.dstLang != langCode) {
                         g_config.dstLang = langCode;
                         ConfigManager::save(g_config);
+                        using Fonts = tsl::gfx::FontManager;
+                        Fonts::s_ownAlphabetText = UiFonts::languageNeedsAlphabet(langCode, Fonts::primaryHas);
                     }
                     tsl::goBack();
                     return true;
@@ -1171,6 +1340,65 @@ class ApiKeysGui : public tsl::Gui {
     Thread        m_thread{};
     bool          m_threadOpen = false;
     IconListItem* m_items[4] = {nullptr, nullptr, nullptr, nullptr};
+
+    // Telefon / PC'den girme: aynı kod hem tarayıcı sayfasında hem uygulamalarda geçerlidir
+    std::string m_code;
+    std::string m_address;               // boşsa Wi-Fi yok
+    int         m_qrSize = 0;
+    uint8_t     m_qr[qrcodegen_BUFFER_LEN_FOR_VERSION(5)]{};
+
+    void openKeyPage() {
+        char code[8];
+        std::snprintf(code, sizeof(code), "%06u", static_cast<unsigned>(randomGet64() % 1000000ULL));
+        m_code = code;
+        SettingsSync::setKeyCode(m_code);
+        u32 ip = 0, mask = 0;
+        if (!BridgeClient::getLocalIpv4(ip, mask) || !KeyPage::start(m_code, [] { return tsl::hlp::isSystemSleeping(); })) return;
+        char addr[40];
+        std::snprintf(addr, sizeof(addr), "%u.%u.%u.%u:%d", (ip >> 24) & 0xFF, (ip >> 16) & 0xFF, (ip >> 8) & 0xFF, ip & 0xFF, KeyPage::kPort);
+        m_address = addr;
+        uint8_t tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(5)];
+        if (qrcodegen_encodeText(("http://" + m_address + "/?k=" + m_code).c_str(), tmp, m_qr, qrcodegen_Ecc_LOW, 1, 5, qrcodegen_Mask_AUTO, true)) {
+            m_qrSize = qrcodegen_getSize(m_qr);
+        }
+    }
+
+    void drawKeyPageCard(tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) const {
+        const s32 cy = y + 8, ch = h - 14;
+        r->drawRoundedRect(static_cast<float>(x), static_cast<float>(cy), static_cast<float>(w), static_cast<float>(ch), 8.0f,
+                           tsl::Color(0x1, 0x2, 0x3, 0xD));
+        s32 textX = x + 14;
+        if (m_qrSize > 0) {
+            constexpr s32 kQuiet = 12; // telefonların kodu seçebilmesi için beyaz kenar
+            const s32 cell = std::max<s32>(2, (ch - 2 * kQuiet) / m_qrSize);
+            const s32 side = cell * m_qrSize + 2 * kQuiet;
+            const s32 qx = x + 8, qy = cy + (ch - side) / 2;
+            r->drawRect(qx, qy, side, side, tsl::Color(0xF, 0xF, 0xF, 0xF));
+            for (int row = 0; row < m_qrSize; ++row) {
+                for (int col = 0; col < m_qrSize; ++col) {
+                    int run = 0;
+                    while (col + run < m_qrSize && qrcodegen_getModule(m_qr, col + run, row)) ++run;
+                    if (run > 0) r->drawRect(qx + kQuiet + col * cell, qy + kQuiet + row * cell, run * cell, cell, tsl::Color(0x0, 0x0, 0x0, 0xF));
+                    col += run;
+                }
+            }
+            textX = qx + side + 14;
+        }
+        const s32 textW = x + w - textX - 10;
+        s32 ty = cy + 22;
+        const std::string info = m_address.empty()
+            ? L("Switch Wi-Fi'ye bağlı değil", "Switch Wi-Fi not connected")
+            : L("Telefon / PC'den Wi-Fi ile Düzenle", "Edit from a phone or PC over Wi-Fi");
+        for (const auto& ln : tsl::wrapText(info, static_cast<float>(textW), "word", false, "", 0.0f, 14)) {
+            r->drawString(ln, false, textX, ty, 14, tsl::Color(0xF, 0xF, 0xF, 0xF), textW);
+            ty += 19;
+        }
+        if (!m_address.empty()) {
+            r->drawString(m_address, false, textX, ty + 6, 14, tsl::Color(0x0, 0xE, 0xF, 0xF), textW);
+        }
+        r->drawString(L("Kod", "Code"), false, textX, cy + ch - 40, 13, tsl::Color(0x9, 0xB, 0xC, 0xF), textW);
+        r->drawString(m_code, false, textX, cy + ch - 12, 26, tsl::Color(0xF, 0xF, 0xF, 0xF), textW);
+    }
 
     static bool probeVision(const std::string& key) {
         if (key.empty()) return false;
@@ -1280,6 +1508,8 @@ class ApiKeysGui : public tsl::Gui {
 
 public:
     ~ApiKeysGui() override {
+        SettingsSync::setKeyCode("");
+        KeyPage::stop();
         stopProbe();
     }
 
@@ -1302,6 +1532,11 @@ public:
             MenuIcon::Translate,
             MenuIcon::Translate
         };
+
+        openKeyPage();
+        list->addItem(new tsl::elm::CustomDrawer([this](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+            drawKeyPageCard(r, x, y, w, h);
+        }), 190);
 
         for (int i = 0; i < 4; ++i) {
             m_items[i] = new IconListItem(icons[i], names[i], L("Bekliyor", "Waiting"));
@@ -1398,7 +1633,7 @@ public:
             }
 
             std::string note = L("* DeepL sunucudan canlı; diğerleri cihaz sayacı ([Y] sıfırlar)",
-                                 "* DeepL is live from server; others are device counters ([Y] reset)");
+                                 "* DeepL is live; the others are counted on this device.");
             r->drawString(note, false, barX, cy + ch - 8, 11, tsl::Color(0x8, 0xA, 0xB, 0xE), barW);
         }), 246);
 
@@ -1414,7 +1649,7 @@ public:
             auto st = static_cast<ProbeState>(m_probe->states[i].load(std::memory_order_acquire));
             if (st == ProbeState::Testing) {
                 m_items[i]->setLoading(true);
-                m_items[i]->setValue(L("Test...", "Testing"));
+                m_items[i]->setValue(L("Test...", "Testing..."));
                 m_items[i]->setValueColor(tsl::Color(0x0, 0xE, 0xF, 0xF));
             } else if (st == ProbeState::Active) {
                 m_items[i]->setLoading(false);
@@ -1435,6 +1670,12 @@ public:
             threadClose(&m_thread);
             m_threadOpen = false;
         }
+        // Telefon / PC'den yeni anahtar geldi: kendiliğinden yeniden sına
+        const Config& was = m_probe->cfg;
+        if (!m_threadOpen && (was.visionApiKey != g_config.visionApiKey || was.ocrApiKey != g_config.ocrApiKey ||
+                              was.deeplApiKey != g_config.deeplApiKey || was.googleTransApiKey != g_config.googleTransApiKey)) {
+            startProbe();
+        }
     }
 
     bool handleInput(u64 keysDown, u64, const HidTouchState&, HidAnalogStickState, HidAnalogStickState) override {
@@ -1450,19 +1691,32 @@ public:
     }
 };
 
+// Çift dilli gösterimde orijinal metnin rengi: yazı renginin kutu rengine doğru soluklaştırılmışı
+static inline tsl::Color dimTextColor(tsl::Color txt, tsl::Color box) {
+    auto mix = [](u8 t, u8 b) { return static_cast<u8>((static_cast<int>(t) * 7 + static_cast<int>(b) * 3 + 5) / 10); };
+    return tsl::Color(mix(txt.r, box.r), mix(txt.g, box.g), mix(txt.b, box.b), txt.a);
+}
+
 class AppearanceSettingsGui : public tsl::Gui {
-    IconListItem* m_opacityItem = nullptr;
+    IconListItem* m_styleItem = nullptr;
     IconListItem* m_boxColorItem = nullptr;
     IconListItem* m_textColorItem = nullptr;
-    IconListItem* m_borderItem = nullptr;
+    IconListItem* m_opacityItem = nullptr;
     IconListItem* m_fontItem = nullptr;
+    IconListItem* m_boxPadItem = nullptr;
+    IconListItem* m_dualItem = nullptr;
 
     void refreshValues() {
-        if (m_opacityItem)   m_opacityItem->setValue(std::to_string(g_config.overlayOpacity) + "%");
-        if (m_boxColorItem)  m_boxColorItem->setValue(getBoxColorLabel(g_config.overlayBoxColor));
+        if (m_styleItem) m_styleItem->setValue(getOverlayStyleLabel(g_config.overlayStyle));
+        if (m_boxColorItem) {
+            const bool isCustom = (g_config.overlayStyle == "classic");
+            m_boxColorItem->setValue(isCustom ? getBoxColorLabel(g_config.overlayBoxColor) : L("Otomatik", "Auto"));
+        }
         if (m_textColorItem) m_textColorItem->setValue(getTextColorLabel(g_config.overlayTextColor));
-        if (m_borderItem)    m_borderItem->setValue(g_config.overlayBorder ? L("Açık", "On") : L("Kapalı", "Off"));
+        if (m_opacityItem)   m_opacityItem->setValue(std::to_string(g_config.overlayOpacity) + "%");
         if (m_fontItem)      m_fontItem->setValue(getFontScaleLabel(g_config.overlayFontScale));
+        if (m_boxPadItem)    m_boxPadItem->setValue(getBoxPadLabel(g_config.overlayBoxPad));
+        if (m_dualItem)      m_dualItem->setValue(g_config.overlayDual ? L("Açık", "On") : L("Kapalı", "Off"));
     }
 
 public:
@@ -1472,52 +1726,78 @@ public:
 
         // Canlı Önizleme Kutusu
         auto* preview = new tsl::elm::CustomDrawer([](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+            const bool isCinema = (g_config.overlayStyle != "classic");
             r->drawRect(x + 4, y + 6, w - 8, h - 12, tsl::Color(0x2, 0x5, 0x7, 0xF));
             r->drawRect(x + 4, y + 6, (w - 8) / 2, (h - 12) / 2, tsl::Color(0x3, 0x7, 0x9, 0xF));
             r->drawRect(x + 4 + (w - 8) / 2, y + 6 + (h - 12) / 2, (w - 8) / 2, (h - 12) / 2, tsl::Color(0x3, 0x7, 0x9, 0xF));
 
-            std::string sample = L("Örnek Çeviri Kutusu", "Sample Translation Box");
-            u32 fs = 19;
-            if (g_config.overlayFontScale == "small")       fs = 15;
-            else if (g_config.overlayFontScale == "medium") fs = 19;
-            else if (g_config.overlayFontScale == "large")  fs = 23;
+            std::string sample = isCinema ? L("Sinema Altyazısı", "Cinema Subtitle") : L("Özel Renkli Kutu", "Custom Color Box");
+            u32 fs = 18;
+            if (g_config.overlayFontScale == "small")       fs = 14;
+            else if (g_config.overlayFontScale == "medium") fs = 18;
+            else if (g_config.overlayFontScale == "large")  fs = 22;
 
+            const s32 padW = (g_config.overlayBoxPad == "compact") ? 14 : (g_config.overlayBoxPad == "large" ? 38 : 26);
+            const s32 padH = (g_config.overlayBoxPad == "compact") ? 10 : (g_config.overlayBoxPad == "large" ? 26 : 18);
             auto dims = r->getTextDimensions(sample, false, fs);
-            s32 bw = std::min(w - 28, dims.first + 28);
-            s32 bh = std::min(h - 22, static_cast<s32>(fs) + 20);
+            // Çift dilli gösterim: orijinal metin üstte, biraz küçük ve soluk
+            const std::string orig = g_config.overlayDual ? L("Orijinal Metin", "Original Text") : std::string();
+            const u32 ofs = static_cast<u32>(BoxLayout::origFontFor(static_cast<int>(fs)));
+            const s32 origW = orig.empty() ? 0 : r->getTextDimensions(orig, false, ofs).first;
+            const s32 origH = orig.empty() ? 0 : static_cast<s32>(ofs) + 5;
+            s32 bw = std::min(w - 22, std::max(dims.first, origW) + padW);
+            s32 bh = std::min(h - 18, static_cast<s32>(fs) + origH + padH);
             s32 bx = x + (w - bw) / 2;
             s32 by = y + (h - bh) / 2;
 
-            r->drawRect(bx, by, bw, bh, getOverlayBoxColor(g_config));
-            if (g_config.overlayBorder) {
+            const u8 opA = opacityPercentToAlpha4(g_config.overlayOpacity);
+            const bool autoTxt = (g_config.overlayTextColor == "auto");
+            tsl::Color txtCol = autoTxt
+                ? (g_config.overlayBoxColor == "white" && !isCinema
+                    ? tsl::Color(0x0, 0x0, 0x0, 0xF)
+                    : tsl::Color(0xF, 0xF, 0xF, 0xF))
+                : getOverlayTextColor(g_config);
+            tsl::Color bgCol = getOverlayBoxColor(g_config);
+
+            if (isCinema) {
+                r->drawRoundedRect(static_cast<float>(bx), static_cast<float>(by),
+                                   static_cast<float>(bw), static_cast<float>(bh), 6.0f,
+                                   tsl::Color(0x0, 0x1, 0x1, opA));
+                bgCol = tsl::Color(0x0, 0x1, 0x1, opA);
+            } else {
+                r->drawRect(bx, by, bw, bh, getOverlayBoxColor(g_config));
                 r->drawEmptyRect(bx, by, bw, bh, getOverlayBorderColor(g_config));
             }
             s32 tx = bx + std::max(6, (bw - dims.first) / 2);
-            s32 ty = r->getVerticalCenterBaseline(by, bh, fs);
-            r->drawString(sample, false, tx, ty, fs, getOverlayTextColor(g_config), bw - 10);
+            const s32 top = by + (bh - static_cast<s32>(fs) - origH) / 2;
+            if (!orig.empty()) {
+                r->drawString(orig, false, bx + std::max(6, (bw - origW) / 2), r->getVerticalCenterBaseline(top, static_cast<s32>(ofs), ofs),
+                              ofs, dimTextColor(txtCol, bgCol), bw - 10);
+            }
+            r->drawString(sample, false, tx, r->getVerticalCenterBaseline(top + origH, static_cast<s32>(fs), fs), fs, txtCol, bw - 10);
         });
-        list->addItem(preview, 86);
+        list->addItem(preview, 84);
 
-        m_opacityItem = new IconListItem(MenuIcon::Appearance, L("Kutu Saydamlığı", "Box Opacity"));
-        m_opacityItem->setClickListener([this](u64 keys) -> bool {
-            static const std::vector<int> vals = {30, 50, 65, 80, 90, 100};
+        m_styleItem = new IconListItem(MenuIcon::Mode, L("Kutu Stili", "Box Style"));
+        m_styleItem->setClickListener([this](u64 keys) -> bool {
+            static const std::vector<std::string> vals = {"cinema", "classic"};
             int dir = 0;
             if (keys & (HidNpadButton_A | HidNpadButton_Right)) dir = 1;
             else if (keys & HidNpadButton_Left) dir = -1;
             if (dir != 0) {
-                size_t idx = 3;
+                size_t idx = 0;
                 for (size_t i = 0; i < vals.size(); ++i) {
-                    if (vals[i] == g_config.overlayOpacity) { idx = i; break; }
+                    if (vals[i] == g_config.overlayStyle) { idx = i; break; }
                 }
                 idx = (idx + vals.size() + dir) % vals.size();
-                g_config.overlayOpacity = vals[idx];
+                g_config.overlayStyle = vals[idx];
                 ConfigManager::save(g_config);
                 refreshValues();
                 return true;
             }
             return false;
         });
-        list->addItem(m_opacityItem);
+        list->addItem(m_styleItem);
 
         m_boxColorItem = new IconListItem(MenuIcon::Appearance, L("Kutu Rengi", "Box Color"));
         m_boxColorItem->setClickListener([this](u64 keys) -> bool {
@@ -1526,17 +1806,13 @@ public:
             if (keys & (HidNpadButton_A | HidNpadButton_Right)) dir = 1;
             else if (keys & HidNpadButton_Left) dir = -1;
             if (dir != 0) {
+                g_config.overlayStyle = "classic";
                 size_t idx = 0;
                 for (size_t i = 0; i < vals.size(); ++i) {
                     if (vals[i] == g_config.overlayBoxColor) { idx = i; break; }
                 }
                 idx = (idx + vals.size() + dir) % vals.size();
                 g_config.overlayBoxColor = vals[idx];
-                if (g_config.overlayBoxColor == "white" && g_config.overlayTextColor == "white") {
-                    g_config.overlayTextColor = "black";
-                } else if (g_config.overlayBoxColor != "white" && g_config.overlayTextColor == "black") {
-                    g_config.overlayTextColor = "white";
-                }
                 ConfigManager::save(g_config);
                 refreshValues();
                 return true;
@@ -1547,7 +1823,7 @@ public:
 
         m_textColorItem = new IconListItem(MenuIcon::UiLang, L("Yazı Rengi", "Text Color"));
         m_textColorItem->setClickListener([this](u64 keys) -> bool {
-            static const std::vector<std::string> vals = {"white", "yellow", "cyan", "green", "black"};
+            static const std::vector<std::string> vals = {"auto", "white", "yellow", "cyan", "green", "black"};
             int dir = 0;
             if (keys & (HidNpadButton_A | HidNpadButton_Right)) dir = 1;
             else if (keys & HidNpadButton_Left) dir = -1;
@@ -1566,17 +1842,28 @@ public:
         });
         list->addItem(m_textColorItem);
 
-        m_borderItem = new IconListItem(MenuIcon::Area, L("Kutu Çerçevesi", "Box Border"));
-        m_borderItem->setClickListener([this](u64 keys) -> bool {
-            if (keys & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right)) {
-                g_config.overlayBorder = !g_config.overlayBorder;
+        m_opacityItem = new IconListItem(MenuIcon::Appearance, L("Saydamlık", "Opacity"));
+        m_opacityItem->setClickListener([this](u64 keys) -> bool {
+            static const std::vector<int> vals = {50, 70, 85, 100};
+            int dir = 0;
+            if (keys & (HidNpadButton_A | HidNpadButton_Right)) dir = 1;
+            else if (keys & HidNpadButton_Left) dir = -1;
+            if (dir != 0) {
+                size_t idx = 2;
+                int bestDiff = 999;
+                for (size_t i = 0; i < vals.size(); ++i) {
+                    int d = std::abs(vals[i] - g_config.overlayOpacity);
+                    if (d < bestDiff) { bestDiff = d; idx = i; }
+                }
+                idx = (idx + vals.size() + dir) % vals.size();
+                g_config.overlayOpacity = vals[idx];
                 ConfigManager::save(g_config);
                 refreshValues();
                 return true;
             }
             return false;
         });
-        list->addItem(m_borderItem);
+        list->addItem(m_opacityItem);
 
         m_fontItem = new IconListItem(MenuIcon::UiLang, L("Yazı Boyutu", "Font Size"));
         m_fontItem->setClickListener([this](u64 keys) -> bool {
@@ -1599,6 +1886,38 @@ public:
         });
         list->addItem(m_fontItem);
 
+        m_boxPadItem = new IconListItem(MenuIcon::Area, L("Kutu Boyutu", "Box Size"));
+        m_boxPadItem->setClickListener([this](u64 keys) -> bool {
+            static const std::vector<std::string> vals = {"compact", "normal", "large"};
+            int dir = 0;
+            if (keys & (HidNpadButton_A | HidNpadButton_Right)) dir = 1;
+            else if (keys & HidNpadButton_Left) dir = -1;
+            if (dir != 0) {
+                size_t idx = 1;
+                for (size_t i = 0; i < vals.size(); ++i) {
+                    if (vals[i] == g_config.overlayBoxPad) { idx = i; break; }
+                }
+                idx = (idx + vals.size() + dir) % vals.size();
+                g_config.overlayBoxPad = vals[idx];
+                ConfigManager::save(g_config);
+                refreshValues();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_boxPadItem);
+
+        // Dil öğrenenler için: orijinal metin üstte, çeviri altta
+        m_dualItem = new IconListItem(MenuIcon::Translate, L("Orijinal Metin", "Original Text"));
+        m_dualItem->setClickListener([this](u64 keys) -> bool {
+            if (!(keys & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right))) return false;
+            g_config.overlayDual = !g_config.overlayDual;
+            ConfigManager::save(g_config);
+            refreshValues();
+            return true;
+        });
+        list->addItem(m_dualItem);
+
         refreshValues();
         frame->setContent(list);
         return frame;
@@ -1612,14 +1931,25 @@ class TranslateModeGui : public tsl::Gui {
 
     void refreshChecks() {
         if (m_fullItem)    m_fullItem->setValue(g_config.translateMode == "fullscreen" ? "\uE14B" : "");
-        if (m_regionItem)  m_regionItem->setValue(g_config.translateMode == "region" ? "\uE14B" : "");
+        if (m_regionItem)  m_regionItem->setValue(g_config.translateMode == "region" ? (L("\uE14B Düzenle", "\uE14B Edit")) : "");
         if (m_classicItem) m_classicItem->setValue(g_config.translateMode == "classic" ? "\uE14B" : "");
     }
 
 public:
     tsl::elm::Element* createUI() override {
-        auto* frame = new BrandedOverlayFrame(L("Çeviri Modu", "Translation Mode"));
+        auto* frame = new BrandedOverlayFrame(L("Ekran Alanı", "Screen Area"));
         auto* list  = new tsl::elm::List();
+
+        // Seçili Alan'a basınca doğrudan alan çizim ekranı açılır
+        m_regionItem = new IconListItem(MenuIcon::Area, L("Seçili Alan", "Selected Area"));
+        m_regionItem->setClickListener([](u64 keys) {
+            if (keys & HidNpadButton_A) {
+                openRegionSelector();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_regionItem);
 
         m_fullItem = new IconListItem(MenuIcon::FullScreen, L("Tam Ekran", "Full Screen"));
         m_fullItem->setClickListener([this](u64 keys) {
@@ -1634,17 +1964,6 @@ public:
         });
         list->addItem(m_fullItem);
 
-        // Seçili Alan'a basınca doğrudan klasik alan ayarlama ekranı açılır; A ile onaylayınca hem alan hem mod kaydedilir
-        m_regionItem = new IconListItem(MenuIcon::Area, L("Seçili Alan", "Selected Area"));
-        m_regionItem->setClickListener([](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                openRegionSelector();
-                return true;
-            }
-            return false;
-        });
-        list->addItem(m_regionItem);
-
         m_classicItem = new IconListItem(MenuIcon::ClassicList, L("Klasik Liste", "Classic List"));
         m_classicItem->setClickListener([this](u64 keys) {
             if (keys & HidNpadButton_A) {
@@ -1657,6 +1976,25 @@ public:
             return false;
         });
         list->addItem(m_classicItem);
+
+        // Kısa insan dili rehber kartı
+        list->addItem(new tsl::elm::CustomDrawer([](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+            const s32 by = y + 8;
+            const s32 bh = h - 12;
+            r->drawRoundedRect(static_cast<float>(x), static_cast<float>(by),
+                               static_cast<float>(w), static_cast<float>(bh), 8.0f,
+                               tsl::Color(0x1, 0x2, 0x3, 0xC));
+            r->drawEmptyRect(x, by, w, bh, tsl::Color(0x0, 0x8, 0xA, 0xB));
+            s32 ty = by + 20;
+            r->drawString(L("Seçili Alan: Kendi bölgeni çiz", "Selected Area: Draw your own region"),
+                          false, x + 12, ty, 13, tsl::Color(0xD, 0xE, 0xF, 0xF), w - 24);
+            ty += 20;
+            r->drawString(L("Tam Ekran: Menüler, envanter, tabelalar", "Full Screen: Menus, inventory, signs"),
+                          false, x + 12, ty, 13, tsl::Color(0xD, 0xE, 0xF, 0xF), w - 24);
+            ty += 20;
+            r->drawString(L("Klasik Liste: 6 MB RAM / düşük bellek", "Classic List: 6 MB RAM / low memory"),
+                          false, x + 12, ty, 13, tsl::Color(0xA, 0xC, 0xD, 0xF), w - 24);
+        }), 84);
 
         refreshChecks();
         frame->setContent(list);
@@ -1671,9 +2009,650 @@ public:
     }
 };
 
+static void openCloudApiMenu();
+static void swapToMainMenu();
+
+// ═══════════════════════════════════════════════════════════════════════════
+// İLK AÇILIŞ & AĞDA BUL SİHİRBAZI (Bölüm 3.2)
+// ═══════════════════════════════════════════════════════════════════════════
+class ConnectWizardGui : public tsl::Gui {
+    struct ScanState {
+        std::atomic<bool> cancel{false};
+        std::atomic<bool> busy{false};
+        std::atomic<bool> done{false};
+        std::mutex        mtx;
+        std::vector<BridgeClient::BridgeInfo> devices;
+        std::string       errTR;
+        std::string       errEN;
+    };
+
+    BrandedOverlayFrame* m_frame            = nullptr;
+    ScanState*           m_scan             = nullptr;
+    Thread               m_thread{};
+    bool                 m_threadOpen       = false;
+    bool                 m_inScanStep       = false;
+    bool                 m_swapToMain       = true;
+    bool                 m_resultsApplied   = false;
+    bool                 m_pendingStartScan = false;
+    bool                 m_needsRebuild     = false;
+    int                  m_animTick         = 0;
+    std::string          m_switchIp;
+    std::vector<BridgeClient::BridgeInfo> m_devices;
+    std::string          m_errText;
+
+    void joinWorker(bool cancelFirst) {
+        if (m_threadOpen && m_scan) {
+            if (cancelFirst) m_scan->cancel.store(true, std::memory_order_release);
+            threadWaitForExit(&m_thread);
+            threadClose(&m_thread);
+            m_threadOpen = false;
+        }
+    }
+
+    static void scanThread(void* arg) {
+        auto* s = static_cast<ScanState*>(arg);
+        HttpClient::setCancelFlag(&s->cancel);
+        std::vector<BridgeClient::BridgeInfo> found;
+        std::string eTR, eEN;
+        BridgeClient::discoverAll(found, eTR, eEN, 1400);
+        HttpClient::setCancelFlag(nullptr);
+        if (!s->cancel.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lk(s->mtx);
+            s->devices = std::move(found);
+            s->errTR   = std::move(eTR);
+            s->errEN   = std::move(eEN);
+            s->done.store(true, std::memory_order_release);
+        }
+        s->busy.store(false, std::memory_order_release);
+    }
+
+    void startScan(bool initial = false) {
+        if (!m_scan) m_scan = new ScanState();
+        joinWorker(true);
+        m_devices.clear();
+        m_errText.clear();
+        m_resultsApplied = false;
+        m_scan->cancel.store(false, std::memory_order_release);
+        m_scan->done.store(false, std::memory_order_release);
+        m_scan->busy.store(true, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> lk(m_scan->mtx);
+            m_scan->devices.clear();
+            m_scan->errTR.clear();
+            m_scan->errEN.clear();
+        }
+        uint32_t sip = 0, smask = 0;
+        m_switchIp = BridgeClient::getLocalIpv4(sip, smask) ? BridgeClient::ipToString(sip) : "";
+
+        Result rc = threadCreate(&m_thread, scanThread, m_scan, nullptr, 0x10000, 0x3B, -2);
+        if (R_SUCCEEDED(rc) && R_SUCCEEDED(threadStart(&m_thread))) {
+            m_threadOpen = true;
+        } else {
+            if (R_SUCCEEDED(rc)) threadClose(&m_thread);
+            m_scan->busy.store(false, std::memory_order_release);
+            m_scan->done.store(true, std::memory_order_release);
+        }
+        buildUi(initial);
+    }
+
+    void selectDevice(const BridgeClient::BridgeInfo& dev) {
+        g_config.bridgeUrl     = dev.url;
+        g_config.bridgeEnabled = true;
+        g_config.setupDone     = true;
+        ConfigManager::save(g_config);
+        recordBridgeOnline(dev.name.empty() ? BridgeClient::shortHostLabel(dev.url) : dev.name, dev.ocr, dev.tr);
+        if (m_swapToMain) swapToMainMenu();
+        else tsl::goBack();
+    }
+
+    void buildUi(bool initial = false) {
+        if (!m_frame) return;
+        auto* list = new tsl::elm::List();
+
+        if (!m_inScanStep) {
+            m_frame->setTitle(L("Bağlan", "Connect"));
+            m_frame->m_extraFooter = "\uE0E0 " + L("Seç", "Select");
+
+            list->addItem(new tsl::elm::CustomDrawer([](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+                r->drawString(L("Nasıl çevirmek istersin?", "How do you want to translate?"),
+                              false, x + 8, y + 26, 18, tsl::Color(0x0, 0xF, 0xE, 0xF), w - 16);
+                r->drawString(L("İstediğin zaman Bağlantı menüsünden değiştirebilirsin.",
+                                "You can switch anytime from the Connection menu."),
+                              false, x + 8, y + 48, 12, tsl::Color(0xA, 0xC, 0xD, 0xF), w - 16);
+            }), 60);
+
+            auto* bridgeBtn = new IconListItem(MenuIcon::Api, L("PC / Telefon ile", "With PC / Phone"), L("Önerilen", "Recommended"));
+            bridgeBtn->setClickListener([this](u64 keys) {
+                if (keys & HidNpadButton_A) {
+                    m_inScanStep       = true;
+                    m_pendingStartScan = true;
+                    return true;
+                }
+                return false;
+            });
+            list->addItem(bridgeBtn);
+
+            auto* cloudBtn = new IconListItem(MenuIcon::Ocr, L("Sadece Switch (Bulut)", "Switch Only (Cloud)"), L("API key gerekir", "API key needed"));
+            cloudBtn->setClickListener([this](u64 keys) {
+                if (keys & HidNpadButton_A) {
+                    g_config.bridgeEnabled = false;
+                    g_config.setupDone     = true;
+                    ConfigManager::save(g_config);
+                    if (m_swapToMain) swapToMainMenu();
+                    else tsl::goBack();
+                    return true;
+                }
+                return false;
+            });
+            list->addItem(cloudBtn);
+
+            list->addItem(new tsl::elm::CustomDrawer([](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+                const s32 by = y + 10;
+                const s32 bh = h - 14;
+                r->drawRoundedRect(static_cast<float>(x), static_cast<float>(by),
+                                   static_cast<float>(w), static_cast<float>(bh), 8.0f,
+                                   tsl::Color(0x1, 0x2, 0x3, 0xC));
+                r->drawEmptyRect(x, by, w, bh, tsl::Color(0x0, 0x9, 0xB, 0xB));
+                r->drawString(L("PC Köprü: Hızlı (<100 ms), ücretsiz, API key gerekmez.",
+                                "PC / Phone: Fast, free, no API key needed."),
+                              false, x + 12, by + 24, 13, tsl::Color(0x6, 0xF, 0xD, 0xF), w - 24);
+                r->drawString(L("Bulut: Sadece Switch üzerinden çalışır (Vision / DeepL).",
+                                "Cloud: Runs directly on Switch (Vision / DeepL)."),
+                              false, x + 12, by + 48, 13, tsl::Color(0xC, 0xD, 0xE, 0xF), w - 24);
+            }), 78);
+        } else {
+            m_frame->setTitle(L("Ağda Bul", "Find on Network"));
+            m_frame->m_extraFooter = "\uE0E3 " + L("Tekrar Ara", "Scan Again");
+
+            // 3 adımlı canlı ilerleme kartı
+            list->addItem(new tsl::elm::CustomDrawer([this](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+                const s32 by = y + 6;
+                const s32 bh = h - 10;
+                const bool scanning = (m_scan && m_scan->busy.load(std::memory_order_acquire));
+                const bool haveWifi = !m_switchIp.empty();
+                const bool foundAny = !m_devices.empty();
+
+                r->drawRoundedRect(static_cast<float>(x), static_cast<float>(by),
+                                   static_cast<float>(w), static_cast<float>(bh), 8.0f,
+                                   tsl::Color(0x1, 0x2, 0x3, 0xD));
+                tsl::Color border = foundAny ? tsl::Color(0x2, 0xE, 0x7, 0xE)
+                                  : (!scanning && !foundAny ? tsl::Color(0xF, 0x5, 0x4, 0xD)
+                                                            : tsl::Color(0x0, 0xB, 0xD, 0xC));
+                r->drawEmptyRect(x, by, w, bh, border);
+
+                // Adım 1: Switch Wi-Fi
+                std::string s1 = haveWifi
+                    ? (L("1 ✓ Switch Wi-Fi: ", "1 ✓ Switch Wi-Fi: ") + m_switchIp)
+                    : L("1 ✕ Switch Wi-Fi bağlı değil", "1 ✕ Switch Wi-Fi not connected");
+                r->drawString(s1, false, x + 12, by + 22, 14,
+                              haveWifi ? tsl::Color(0x3, 0xF, 0x8, 0xF) : tsl::Color(0xF, 0x5, 0x5, 0xF), w - 24);
+
+                // Adım 2: PC/Tel uygulaması
+                std::string s2 = foundAny
+                    ? L("2 ✓ PC / Telefon uygulaması aktif", "2 ✓ PC / Phone app active")
+                    : L("2 ◌ PC / Telefon uygulamasını aç", "2 ◌ Open PC / Phone Bridge app");
+                r->drawString(s2, false, x + 12, by + 44, 14,
+                              foundAny ? tsl::Color(0x3, 0xF, 0x8, 0xF) : tsl::Color(0xD, 0xE, 0xF, 0xF), w - 24);
+
+                // Adım 3: Tarama / Sonuç
+                if (scanning) {
+                    r->drawString(L("3 ◌ Ağda aranıyor...", "3 ◌ Scanning network..."),
+                                  false, x + 12, by + 66, 14, tsl::Color(0x0, 0xF, 0xF, 0xF), w - 24);
+                    // Hareketli ilerleme çubuğu
+                    const s32 barX = x + 12;
+                    const s32 barY = by + 76;
+                    const s32 barW = w - 24;
+                    r->drawRoundedRect(static_cast<float>(barX), static_cast<float>(barY),
+                                       static_cast<float>(barW), 6.0f, 3.0f, tsl::Color(0x2, 0x3, 0x4, 0xF));
+                    const s32 segW = std::max(40, barW / 3);
+                    const s32 pos  = (m_animTick * 6) % std::max(1, barW - segW);
+                    r->drawRoundedRect(static_cast<float>(barX + pos), static_cast<float>(barY),
+                                       static_cast<float>(segW), 6.0f, 3.0f, tsl::Color(0x0, 0xE, 0xF, 0xF));
+                } else if (foundAny) {
+                    std::string s3 = L("3 ✓ Bulundu — bağlanmak için seç:", "3 ✓ Found — select to connect:");
+                    r->drawString(s3, false, x + 12, by + 68, 14, tsl::Color(0x3, 0xF, 0x8, 0xF), w - 24);
+                } else {
+                    std::string s3 = m_errText.empty()
+                        ? L("3 ✕ Cihaz bulunamadı — aynı Wi-Fi'de mi?", "3 ✕ No device found — same Wi-Fi?")
+                        : ("3 ✕ " + m_errText);
+                    r->drawString(s3, false, x + 12, by + 68, 13, tsl::Color(0xF, 0x6, 0x5, 0xF), w - 24);
+                }
+            }), 96);
+
+            // Bulunan tüm cihazları listele (birden fazla cihaz desteği)
+            for (size_t i = 0; i < m_devices.size(); ++i) {
+                const auto dev = m_devices[i];
+                std::string label = dev.name.empty() ? BridgeClient::shortHostLabel(dev.url) : dev.name;
+                std::string sub   = BridgeClient::shortHostLabel(dev.url);
+                auto* item = new IconListItem(MenuIcon::Api, label, sub);
+                item->setClickListener([this, dev](u64 keys) {
+                    if (keys & HidNpadButton_A) {
+                        selectDevice(dev);
+                        return true;
+                    }
+                    return false;
+                });
+                list->addItem(item);
+            }
+
+            if (!m_scan || !m_scan->busy.load(std::memory_order_acquire)) {
+                auto* retryItem = new IconListItem(MenuIcon::Update, L("Tekrar Ara", "Scan Again"));
+                retryItem->setClickListener([this](u64 keys) {
+                    if (keys & HidNpadButton_A) {
+                        m_pendingStartScan = true;
+                        return true;
+                    }
+                    return false;
+                });
+                list->addItem(retryItem);
+
+                if (m_swapToMain) {
+                    auto* skipItem = new IconListItem(MenuIcon::Ocr, L("Şimdilik Bulut Moduna Geç", "Use Cloud Mode Instead"));
+                    skipItem->setClickListener([](u64 keys) {
+                        if (keys & HidNpadButton_A) {
+                            g_config.bridgeEnabled = false;
+                            g_config.setupDone     = true;
+                            ConfigManager::save(g_config);
+                            swapToMainMenu();
+                            return true;
+                        }
+                        return false;
+                    });
+                    list->addItem(skipItem);
+                }
+            }
+        }
+
+        if (!initial) this->removeFocus();
+        m_frame->setContent(list);
+        if (!initial) this->restoreFocus();
+    }
+
+public:
+    explicit ConnectWizardGui(bool startOnScan = false, bool swapToMainOnDone = true)
+        : m_inScanStep(startOnScan), m_swapToMain(swapToMainOnDone) {}
+
+    ~ConnectWizardGui() override {
+        joinWorker(true);
+        delete m_scan;
+        m_scan = nullptr;
+    }
+
+    tsl::elm::Element* createUI() override {
+        m_scan  = new ScanState();
+        m_frame = new BrandedOverlayFrame(L("Bağlan", "Connect"), "\uE0E0 " + L("Seç", "Select"));
+        if (m_inScanStep) {
+            startScan(true);
+        } else {
+            buildUi(true);
+        }
+        return m_frame;
+    }
+
+    void update() override {
+        ++m_animTick;
+        if (m_pendingStartScan) {
+            m_pendingStartScan = false;
+            m_needsRebuild     = false;
+            startScan(false);
+            return;
+        }
+        if (m_needsRebuild) {
+            m_needsRebuild = false;
+            buildUi(false);
+            return;
+        }
+        if (m_inScanStep && m_scan && m_scan->done.load(std::memory_order_acquire) && !m_resultsApplied) {
+            m_resultsApplied = true;
+            {
+                std::lock_guard<std::mutex> lk(m_scan->mtx);
+                m_devices = m_scan->devices;
+                m_errText = L(m_scan->errTR, m_scan->errEN);
+            }
+            buildUi(false);
+        }
+    }
+
+    bool handleInput(u64 keysDown, u64,
+                     const HidTouchState&,
+                     HidAnalogStickState, HidAnalogStickState) override {
+        if (m_inScanStep && (keysDown & HidNpadButton_Y)) {
+            if (!m_scan || !m_scan->busy.load(std::memory_order_acquire)) {
+                m_pendingStartScan = true;
+            }
+            return true;
+        }
+        if (m_inScanStep && m_swapToMain && (keysDown & HidNpadButton_B)) {
+            joinWorker(true);
+            m_inScanStep   = false;
+            m_needsRebuild = true;
+            return true;
+        }
+        return false;
+    }
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// BAĞLANTI MENÜSÜ (Bölüm 3.3 — PC Köprü ve Bulut bölümleri net ayrılır)
+// ═══════════════════════════════════════════════════════════════════════════
+class BridgeMenuGui : public tsl::Gui {
+    struct SharedState {
+        std::atomic<bool> cancel{false};
+        std::atomic<bool> busy{false};
+        std::mutex        mtx;
+        std::string       statusTR;
+        std::string       statusEN;
+        bool              statusOk = false;
+        std::string       foundUrl;
+        std::string       foundName;
+        std::string       foundOcr;
+        std::string       foundTr;
+    };
+
+    BrandedOverlayFrame* m_frame        = nullptr;
+    SharedState*         m_shared       = nullptr;
+    Thread               m_thread{};
+    bool                 m_threadOpen   = false;
+    IconListItem*        m_toggleItem   = nullptr;
+    IconListItem*        m_discoverItem = nullptr;
+    IconListItem*        m_testItem     = nullptr;
+    IconListItem*        m_forgetItem   = nullptr;
+    IconListItem*        m_ocrItem      = nullptr;
+    IconListItem*        m_transItem    = nullptr;
+    std::string          m_cachedStatus;
+    bool                 m_cachedStatusOk = false;
+    std::string          m_switchIp;
+    bool                 m_builtBridgeMode = false;
+    bool                 m_builtHasUrl     = false;
+
+    void joinWorker(bool cancelFirst) {
+        if (m_threadOpen && m_shared) {
+            if (cancelFirst) m_shared->cancel.store(true, std::memory_order_release);
+            threadWaitForExit(&m_thread);
+            threadClose(&m_thread);
+            m_threadOpen = false;
+        }
+    }
+
+    static void pingThread(void* arg) {
+        auto* s = static_cast<SharedState*>(arg);
+        std::string url;
+        {
+            std::lock_guard<std::mutex> lk(s->mtx);
+            url = s->foundUrl;
+        }
+        HttpClient::setCancelFlag(&s->cancel);
+        BridgeClient::BridgeInfo info;
+        bool ok = !url.empty() && BridgeClient::ping(url, info);
+        if (!ok && !s->cancel.load(std::memory_order_acquire)) {
+            BridgeClient::BridgeInfo found;
+            if (BridgeClient::discover(found, 1400) && !found.url.empty()) {
+                ok = BridgeClient::ping(found.url, info);
+                if (ok) {
+                    std::lock_guard<std::mutex> lk(s->mtx);
+                    s->foundUrl = found.url;
+                }
+            } else if (url.empty()) {
+                info.errorTR = found.errorTR;
+                info.errorEN = found.errorEN;
+            }
+        }
+        HttpClient::setCancelFlag(nullptr);
+        if (!s->cancel.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lk(s->mtx);
+            s->statusOk = ok;
+            if (ok) {
+                std::string label = info.name.empty() ? BridgeClient::shortHostLabel(info.url) : info.name;
+                s->foundName = label;
+                s->foundOcr  = info.ocr;
+                s->foundTr   = info.tr;
+                s->statusTR  = "Bağlı: " + label;
+                s->statusEN  = "Connected: " + label;
+            } else {
+                s->statusTR = info.errorTR;
+                s->statusEN = info.errorEN;
+            }
+        }
+        s->busy.store(false, std::memory_order_release);
+    }
+
+    void startAsync(ThreadFunc fn, const std::string& busyTR, const std::string& busyEN) {
+        if (!m_shared) m_shared = new SharedState();
+        if (m_shared->busy.load(std::memory_order_acquire)) return;
+        joinWorker(true);
+        m_shared->cancel.store(false, std::memory_order_release);
+        m_shared->busy.store(true, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> lk(m_shared->mtx);
+            m_shared->statusTR  = busyTR;
+            m_shared->statusEN  = busyEN;
+            m_shared->statusOk  = false;
+            m_shared->foundUrl  = g_config.bridgeUrl;
+            m_shared->foundName.clear();
+            m_shared->foundOcr.clear();
+            m_shared->foundTr.clear();
+        }
+        Result rc = threadCreate(&m_thread, fn, m_shared, nullptr, 0x10000, 0x3B, -2);
+        if (R_SUCCEEDED(rc) && R_SUCCEEDED(threadStart(&m_thread))) {
+            m_threadOpen = true;
+        } else {
+            if (R_SUCCEEDED(rc)) threadClose(&m_thread);
+            m_shared->busy.store(false, std::memory_order_release);
+        }
+    }
+
+    void buildList(bool initial = false) {
+        if (!m_frame) return;
+        m_builtBridgeMode = g_config.bridgeEnabled;
+        m_builtHasUrl     = !g_config.bridgeUrl.empty();
+        m_discoverItem = nullptr;
+        m_testItem     = nullptr;
+        m_forgetItem   = nullptr;
+        m_ocrItem      = nullptr;
+        m_transItem    = nullptr;
+
+        auto* list = new tsl::elm::List();
+
+        // 1) Kaynak (PC / Telefon ↔ Bulut) — tıklama içinde değil update()'te güvenle yenile!
+        m_toggleItem = new IconListItem(MenuIcon::Mode, L("Kaynak", "Source"));
+        m_toggleItem->setClickListener([](u64 keys) {
+            if (keys & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right)) {
+                g_config.bridgeEnabled = !g_config.bridgeEnabled;
+                g_config.setupDone     = true;
+                ConfigManager::save(g_config);
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_toggleItem);
+
+        if (g_config.bridgeEnabled) {
+            m_discoverItem = new IconListItem(MenuIcon::Api, L("Cihaz Bul", "Find Device"));
+            m_discoverItem->setClickListener([](u64 keys) {
+                if (keys & HidNpadButton_A) {
+                    tsl::changeTo<ConnectWizardGui>(true, false);
+                    return true;
+                }
+                return false;
+            });
+            list->addItem(m_discoverItem);
+
+            m_testItem = new IconListItem(MenuIcon::Key, L("Bağlantıyı Test Et", "Test Connection"));
+            m_testItem->setClickListener([this](u64 keys) {
+                if (keys & HidNpadButton_A) {
+                    startAsync(pingThread, "Test ediliyor...", "Testing...");
+                    return true;
+                }
+                return false;
+            });
+            list->addItem(m_testItem);
+
+            // Sade 2 satırlı durum kartı (IP karmaşası yok; PC veya Telefon açıldığında otomatik bağlanır)
+            list->addItem(new tsl::elm::CustomDrawer([this](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+                const s32 by = y + 8;
+                const s32 bh = h - 12;
+                const int st = g_bridgeConnState.load(std::memory_order_acquire);
+                const std::string dev = getBridgeDeviceDisplay();
+
+                r->drawRoundedRect(static_cast<float>(x), static_cast<float>(by),
+                                   static_cast<float>(w), static_cast<float>(bh), 8.0f,
+                                   tsl::Color(0x1, 0x2, 0x3, 0xC));
+                tsl::Color bCol = (st > 0) ? tsl::Color(0x2, 0xE, 0x7, 0xD)
+                                : ((st < 0 || dev.empty()) ? tsl::Color(0xF, 0x5, 0x4, 0xB)
+                                                           : tsl::Color(0x0, 0x9, 0xB, 0xB));
+                r->drawEmptyRect(x, by, w, bh, bCol);
+
+                tsl::Color dotCol = (st > 0) ? tsl::Color(0x2, 0xF, 0x7, 0xF)
+                                  : ((st < 0 || dev.empty()) ? tsl::Color(0xF, 0x5, 0x4, 0xF)
+                                                             : tsl::Color(0xF, 0xC, 0x2, 0xF));
+                r->drawRoundedRect(static_cast<float>(x + 12), static_cast<float>(by + 15), 7.0f, 7.0f, 3.5f, dotCol);
+
+                std::string line1 = !m_cachedStatus.empty()
+                    ? m_cachedStatus
+                    : (dev.empty()
+                        ? L("Cihaz kurulu değil — 'Cihaz Bul'a bas", "No device paired — press Find Device")
+                        : (dev + (st > 0 ? L(" · Bağlı", " · Connected") : L(" · Hazır", " · Ready"))));
+                r->drawString(line1, false, x + 25, by + 23, 14, tsl::Color(0xF, 0xF, 0xF, 0xF), w - 36);
+
+                std::string line2 = L("PC veya Telefon uygulaması açıldığında otomatik bağlanır.",
+                                      "Auto-connects to whichever PC or Phone app is running.");
+                r->drawString(line2, false, x + 12, by + 48, 12, tsl::Color(0x9, 0xB, 0xC, 0xF), w - 24);
+            }), 74);
+        } else {
+            // Yalnızca Bulut modunda görünür (Köprü karmaşası yok!)
+            list->addItem(new tsl::elm::CategoryHeader(L("BULUT API", "Cloud API")));
+
+            m_ocrItem = new IconListItem(MenuIcon::Ocr, "OCR API");
+            m_ocrItem->setClickListener([this](u64 keys) {
+                if (keys & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right)) {
+                    g_config.ocrApi = (g_config.ocrApi == OcrApi::GoogleVision) ? OcrApi::OcrSpace : OcrApi::GoogleVision;
+                    ConfigManager::save(g_config);
+                    refreshValues();
+                    return true;
+                }
+                return false;
+            });
+            list->addItem(m_ocrItem);
+
+            m_transItem = new IconListItem(MenuIcon::Translate, L("Çeviri API", "Translate API"));
+            m_transItem->setClickListener([this](u64 keys) {
+                static const std::vector<TranslateApi> vals = {TranslateApi::MyMemory, TranslateApi::DeepL, TranslateApi::GoogleCloud};
+                int dir = 0;
+                if (keys & (HidNpadButton_A | HidNpadButton_Right)) dir = 1;
+                else if (keys & HidNpadButton_Left) dir = -1;
+                if (dir != 0) {
+                    size_t idx = 0;
+                    for (size_t i = 0; i < vals.size(); ++i) {
+                        if (vals[i] == g_config.translateApi) { idx = i; break; }
+                    }
+                    idx = (idx + vals.size() + dir) % vals.size();
+                    g_config.translateApi = vals[idx];
+                    ConfigManager::save(g_config);
+                    refreshValues();
+                    return true;
+                }
+                return false;
+            });
+            list->addItem(m_transItem);
+        }
+
+        // Köprü açıkken de görünür: uygulamalardan anahtar göndermek için bu ekrandaki kod gerekir
+        auto* keysItem = new IconListItem(MenuIcon::Key, L("API Anahtarları", "API Keys"));
+        keysItem->setClickListener([](u64 keys) {
+            if (keys & HidNpadButton_A) {
+                tsl::changeTo<ApiKeysGui>();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(keysItem);
+
+        refreshValues();
+        if (!initial) this->removeFocus();
+        m_frame->setContent(list);
+        if (!initial) this->restoreFocus();
+    }
+
+    void refreshValues() {
+        if (m_toggleItem) {
+            m_toggleItem->setValue(g_config.bridgeEnabled
+                ? L("PC / Telefon", "PC / Phone")
+                : L("Bulut", "Cloud"));
+        }
+        if (m_discoverItem) {
+            m_discoverItem->setValue("");
+        }
+        if (m_ocrItem) {
+            m_ocrItem->setValue(g_config.ocrApi == OcrApi::GoogleVision ? "Google Vision" : "OCR.space");
+        }
+        if (m_transItem) {
+            m_transItem->setValue(g_config.translateApi == TranslateApi::DeepL ? "DeepL"
+                : (g_config.translateApi == TranslateApi::GoogleCloud ? "Google Cloud" : "MyMemory"));
+        }
+        if (m_shared) {
+            std::string found, fName, fOcr, fTr, st;
+            bool ok = false;
+            bool finished = !m_shared->busy.load(std::memory_order_acquire);
+            {
+                std::lock_guard<std::mutex> lk(m_shared->mtx);
+                st = L(m_shared->statusTR, m_shared->statusEN);
+                ok = m_shared->statusOk;
+                if (ok && finished) {
+                    fName = m_shared->foundName;
+                    fOcr  = m_shared->foundOcr;
+                    fTr   = m_shared->foundTr;
+                    if (!m_shared->foundUrl.empty() &&
+                        (!g_config.bridgeEnabled || m_shared->foundUrl != g_config.bridgeUrl)) {
+                        found = m_shared->foundUrl;
+                    }
+                }
+            }
+            if (!found.empty()) {
+                g_config.bridgeUrl     = found;
+                g_config.bridgeEnabled = true;
+                ConfigManager::save(g_config);
+            }
+            if (finished && !st.empty()) {
+                if (ok) recordBridgeOnline(fName, fOcr, fTr);
+                else if (m_cachedStatus != st) recordBridgeOffline();
+            }
+            if (!st.empty()) {
+                m_cachedStatus   = st;
+                m_cachedStatusOk = ok;
+            }
+        }
+    }
+
+public:
+    ~BridgeMenuGui() override {
+        joinWorker(true);
+        delete m_shared;
+        m_shared = nullptr;
+    }
+
+    tsl::elm::Element* createUI() override {
+        m_shared = new SharedState();
+        m_frame  = new BrandedOverlayFrame(L("Çeviri Kaynağı", "Translate Source"), "\uE0E0 " + L("Seç", "Select"));
+        uint32_t sip = 0, smask = 0;
+        if (BridgeClient::getLocalIpv4(sip, smask)) {
+            m_switchIp = BridgeClient::ipToString(sip);
+        }
+        buildList(true);
+        return m_frame;
+    }
+
+    void update() override {
+        if (m_builtBridgeMode != g_config.bridgeEnabled || m_builtHasUrl != !g_config.bridgeUrl.empty()) {
+            buildList(false);
+            return;
+        }
+        refreshValues();
+    }
+};
+
 class ApiMenuGui : public tsl::Gui {
-    IconListItem* m_ocrItem   = nullptr;
-    IconListItem* m_transItem = nullptr;
+    IconListItem* m_ocrItem    = nullptr;
+    IconListItem* m_transItem  = nullptr;
 
     void refreshValues() {
         if (m_ocrItem) {
@@ -1687,7 +2666,7 @@ class ApiMenuGui : public tsl::Gui {
 
 public:
     tsl::elm::Element* createUI() override {
-        auto* frame = new BrandedOverlayFrame("API", "\uE0EB " + L("Değiştir", "Change"));
+        auto* frame = new BrandedOverlayFrame(L("Bulut API", "Cloud API"), "\uE0EB " + L("Değiştir", "Change"));
         auto* list  = new tsl::elm::List();
 
         // 1) OCR API
@@ -1745,6 +2724,10 @@ public:
         refreshValues();
     }
 };
+
+static void openCloudApiMenu() {
+    tsl::changeTo<ApiMenuGui>();
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ÖZEL KISAYOL KAYIT EKRANI & KISAYOL SEÇİM MENÜSÜ
@@ -2100,9 +3083,9 @@ public:
                                tsl::Color(0x0, 0x1, 0x2, 0xD));
             r->drawEmptyRect(cardX, curY, cardW, 88, tsl::Color(0x0, 0xB, 0xD, 0xB));
             r->drawString("GitHub: sertay1/TranslateNX", false, cardX + 14, curY + 24, 14, tsl::Color(0x7, 0xD, 0xF, 0xF));
-            r->drawString(L("Mevcut Sürüm:", "Current Version:"), false, cardX + 14, curY + 50, 16, tsl::Color(0xC, 0xD, 0xE, 0xF));
+            r->drawString(L("Mevcut Sürüm:", "Current Version:"), false, cardX + 14, curY + 50, 16, tsl::Color(0xC, 0xD, 0xE, 0xF), cardW - 100);
             r->drawString(std::string("V") + Updater::CURRENT_VERSION, false, cardX + cardW - 76, curY + 50, 16, tsl::Color(0x0, 0xF, 0xE, 0xF));
-            r->drawString(L("Son Sürüm:", "Latest Version:"), false, cardX + 14, curY + 74, 16, tsl::Color(0xC, 0xD, 0xE, 0xF));
+            r->drawString(L("Son Sürüm:", "Latest Version:"), false, cardX + 14, curY + 74, 16, tsl::Color(0xC, 0xD, 0xE, 0xF), cardW - 100);
             std::string latestStr = rel.latestVersion.empty() ? "..." : ("V" + rel.latestVersion);
             tsl::Color latestCol = (st == State::UpdateAvailable) ? tsl::Color(0x3, 0xF, 0x6, 0xF) : tsl::Color(0xF, 0xF, 0xF, 0xF);
             r->drawString(latestStr, false, cardX + cardW - 76, curY + 74, 16, latestCol);
@@ -2134,26 +3117,26 @@ public:
                 }
                 std::string msg = L("GitHub kontrol ediliyor...", "Checking GitHub...");
                 auto md = r->getTextDimensions(msg, false, 17);
-                r->drawString(msg, false, cardX + std::max(10, (cardW - md.first) / 2), curY + 136, 17, tsl::Color(0xE, 0xF, 0xF, 0xF));
+                r->drawString(msg, false, cardX + std::max(10, (cardW - md.first) / 2), curY + 136, 17, tsl::Color(0xE, 0xF, 0xF, 0xF), cardW - 20);
             } else if (st == State::UpToDate) {
                 std::string okMsg = rel.isOlderRelease
                     ? L("Yüklü sürüm daha yeni!", "Installed version is newer!")
                     : L("Sürümünüz güncel!", "You are up to date!");
                 auto md = r->getTextDimensions(okMsg, false, 20);
-                r->drawString(okMsg, false, cardX + std::max(10, (cardW - md.first) / 2), curY + 76, 20, tsl::Color(0x3, 0xF, 0x6, 0xF));
+                r->drawString(okMsg, false, cardX + std::max(10, (cardW - md.first) / 2), curY + 76, 20, tsl::Color(0x3, 0xF, 0x6, 0xF), cardW - 20);
 
                 std::string sub = rel.isOlderRelease
-                    ? L("GitHub'da henüz daha yeni sürüm yok (eski sürüm engellendi)", "No newer GitHub release yet (downgrade blocked)")
-                    : L("OVL ve NRO'yu yeniden kurmak için [A]'ya bas", "Press [A] to reinstall OVL & NRO");
+                    ? L("GitHub'da henüz daha yeni sürüm yok (eski sürüm engellendi)", "No newer GitHub release yet")
+                    : L("OVL ve NRO'yu yeniden kurmak için [A]'ya bas", "[A] Reinstall");
                 auto sd = r->getTextDimensions(sub, false, 14);
                 r->drawString(sub, false, cardX + std::max(10, (cardW - sd.first) / 2), curY + 124, 14, tsl::Color(0xA, 0xC, 0xD, 0xF), cardW - 20);
 
-                std::string cfgSafe = L("config.ini ve API anahtarların korunur.", "config.ini & API keys are preserved.");
+                std::string cfgSafe = L("config.ini ve API anahtarların korunur.", "Your settings and API keys are kept.");
                 auto cd = r->getTextDimensions(cfgSafe, false, 13);
                 r->drawString(cfgSafe, false, cardX + std::max(10, (cardW - cd.first) / 2), curY + 154, 13, tsl::Color(0x7, 0xA, 0xB, 0xE), cardW - 20);
             } else if (st == State::UpdateAvailable) {
                 std::string ttl = L("Yeni güncelleme hazır!", "New update available!");
-                r->drawString(ttl, false, cardX + 16, curY + 34, 19, tsl::Color(0x3, 0xF, 0x6, 0xF));
+                r->drawString(ttl, false, cardX + 16, curY + 34, 19, tsl::Color(0x3, 0xF, 0x6, 0xF), cardW - 32);
 
                 // Kısa sürüm notları (en fazla 6 satır)
                 s32 ny = curY + 62;
@@ -2180,7 +3163,7 @@ public:
                                    static_cast<float>(btnW), static_cast<float>(btnH), 8.0f,
                                    tsl::Color(0x0, 0x5, 0x3, 0xE));
                 r->drawEmptyRect(btnX, btnY, btnW, btnH, tsl::Color(0x3, 0xF, 0x6, 0xF));
-                std::string btnTxt = L("[A] Güncelle (OVL + NRO)", "[A] Update Now (OVL + NRO)");
+                std::string btnTxt = L("[A] Güncelle (OVL + NRO)", "[A] Update Now");
                 auto bd = r->getTextDimensions(btnTxt, false, 16);
                 r->drawString(btnTxt, false, btnX + std::max(8, (btnW - bd.first) / 2),
                               r->getVerticalCenterBaseline(btnY, btnH, 16), 16, tsl::Color(0xF, 0xF, 0xF, 0xF));
@@ -2204,13 +3187,13 @@ public:
                 auto pd = r->getTextDimensions(pctStr, false, 18);
                 r->drawString(pctStr, false, cardX + std::max(10, (cardW - pd.first) / 2), curY + 158, 18, tsl::Color(0x0, 0xF, 0xE, 0xF));
 
-                std::string warn = L("Cihazı kapatmayın — config.ini korunuyor", "Do not power off — config.ini is safe");
+                std::string warn = L("Cihazı kapatmayın — config.ini korunuyor", "Do not power off — Your settings and API keys are kept.");
                 auto wd = r->getTextDimensions(warn, false, 13);
                 r->drawString(warn, false, cardX + std::max(10, (cardW - wd.first) / 2), curY + 206, 13, tsl::Color(0x9, 0xB, 0xC, 0xE), cardW - 20);
             } else if (st == State::Installed) {
                 std::string done = L("Güncelleme tamamlandı!", "Update completed!");
                 auto dd = r->getTextDimensions(done, false, 20);
-                r->drawString(done, false, cardX + std::max(10, (cardW - dd.first) / 2), curY + 64, 20, tsl::Color(0x3, 0xF, 0x6, 0xF));
+                r->drawString(done, false, cardX + std::max(10, (cardW - dd.first) / 2), curY + 64, 20, tsl::Color(0x3, 0xF, 0x6, 0xF), cardW - 20);
 
                 std::string what;
                 if (ires.updatedOvl && ires.updatedNro) what = L("Güncellendi: translatenx.ovl + TranslateNX.nro", "Updated: translatenx.ovl + TranslateNX.nro");
@@ -2219,12 +3202,12 @@ public:
                 auto wd = r->getTextDimensions(what, false, 14);
                 r->drawString(what, false, cardX + std::max(10, (cardW - wd.first) / 2), curY + 104, 14, tsl::Color(0xE, 0xF, 0xF, 0xF), cardW - 20);
 
-                std::string restart = L("Yeni sürümü uygulamak için [A] ile kapatıp yeniden aç", "Press [A] to close & reload new version");
+                std::string restart = L("Yeni sürümü uygulamak için [A] ile kapatıp yeniden aç", "[A] Close & reopen");
                 auto rd = r->getTextDimensions(restart, false, 14);
                 r->drawString(restart, false, cardX + std::max(10, (cardW - rd.first) / 2), curY + 154, 14, tsl::Color(0x0, 0xF, 0xE, 0xF), cardW - 20);
             } else {
                 std::string errTitle = L("Güncelleme Hatası", "Update Error");
-                r->drawString(errTitle, false, cardX + 16, curY + 40, 18, tsl::Color(0xF, 0x4, 0x4, 0xF));
+                r->drawString(errTitle, false, cardX + 16, curY + 40, 18, tsl::Color(0xF, 0x4, 0x4, 0xF), cardW - 32);
                 std::string errMsg = L(rel.errorMsgTR, rel.errorMsgEN);
                 if (errMsg.empty()) errMsg = L("Bilinmeyen hata", "Unknown error");
                 auto lines = tsl::wrapText(errMsg, static_cast<float>(cardW - 32), "word", false, "", 0.0f, 15);
@@ -2233,8 +3216,8 @@ public:
                     r->drawString(ln, false, cardX + 16, ey, 15, tsl::Color(0xF, 0xC, 0xC, 0xF), cardW - 32);
                     ey += 22;
                 }
-                std::string retry = L("Tekrar denemek için [X]'e bas", "Press [X] to retry");
-                r->drawString(retry, false, cardX + 16, curY + stH - 26, 14, tsl::Color(0xA, 0xC, 0xD, 0xF));
+                std::string retry = L("Tekrar denemek için [X]'e bas", "[X] Retry");
+                r->drawString(retry, false, cardX + 16, curY + stH - 26, 14, tsl::Color(0xA, 0xC, 0xD, 0xF), cardW - 32);
             }
         });
 
@@ -2289,34 +3272,159 @@ public:
     }
 };
 
+// ═══════════════════════════════════════════════════════════════════════════
+// ALTYAZI DAVRANIŞI ALT MENÜSÜ (Bölüm 3.5)
+// ═══════════════════════════════════════════════════════════════════════════
+class SubtitleBehaviorGui : public tsl::Gui {
+    IconListItem* m_speedItem      = nullptr;
+    IconListItem* m_cacheItem      = nullptr;
+    IconListItem* m_clearCacheItem = nullptr;
+    bool          m_justCleared    = false;
+
+    void refreshValues() {
+        if (m_speedItem) {
+            m_speedItem->setValue(g_config.bridgeInstantSub
+                ? L("Anlık", "Instant")
+                : L("Bekle ve Çevir", "Wait & Translate"));
+        }
+        if (m_cacheItem) {
+            m_cacheItem->setValue(g_config.translationCacheEnabled
+                ? L("Açık", "On")
+                : L("Kapalı", "Off"));
+        }
+        if (m_clearCacheItem) {
+            if (m_justCleared) {
+                m_clearCacheItem->setValue(L("Temizlendi!", "Cleared!"));
+            } else {
+                const size_t cnt = getTranslationCacheCount();
+                m_clearCacheItem->setValue(std::to_string(cnt) + L(" kayıt", " entries"));
+            }
+        }
+    }
+
+public:
+    tsl::elm::Element* createUI() override {
+        auto* frame = new BrandedOverlayFrame(L("Altyazı Davranışı", "Subtitle Behavior"), "\uE0EB " + L("Değiştir", "Change"));
+        auto* list  = new tsl::elm::List();
+
+        m_speedItem = new IconListItem(MenuIcon::Live, L("Altyazı Hızı", "Subtitle Speed"));
+        m_speedItem->setClickListener([this](u64 keys) {
+            if (keys & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right)) {
+                g_config.bridgeInstantSub = !g_config.bridgeInstantSub;
+                ConfigManager::save(g_config);
+                refreshValues();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_speedItem);
+
+        m_cacheItem = new IconListItem(MenuIcon::Ocr, L("Çeviri Önbelleği", "Translation Cache"));
+        m_cacheItem->setClickListener([this](u64 keys) {
+            if (keys & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right)) {
+                g_config.translationCacheEnabled = !g_config.translationCacheEnabled;
+                ConfigManager::save(g_config);
+                refreshValues();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_cacheItem);
+
+        m_clearCacheItem = new IconListItem(MenuIcon::Update, L("Önbelleği Temizle", "Clear Cache"));
+        m_clearCacheItem->setClickListener([this](u64 keys) {
+            if (keys & HidNpadButton_A) {
+                clearTranslationCache();
+                m_justCleared = true;
+                refreshValues();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_clearCacheItem);
+
+        list->addItem(new tsl::elm::CustomDrawer([](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+            const s32 by = y + 8;
+            const s32 bh = h - 12;
+            r->drawRoundedRect(static_cast<float>(x), static_cast<float>(by),
+                               static_cast<float>(w), static_cast<float>(bh), 8.0f,
+                               tsl::Color(0x1, 0x2, 0x3, 0xC));
+            r->drawEmptyRect(x, by, w, bh, tsl::Color(0x0, 0x8, 0xA, 0xB));
+            r->drawString(L("Anlık: Metin belirir belirmez çevir (0 ms).",
+                            "Instant: Translate as soon as text appears."),
+                          false, x + 12, by + 22, 13, tsl::Color(0x6, 0xF, 0xF, 0xF), w - 24);
+            r->drawString(L("Bekle ve Çevir: Daktilo efekti bitince çevir (önerilen).",
+                            "Wait & Translate: Wait until the text is complete (recommended)."),
+                          false, x + 12, by + 44, 13, tsl::Color(0xD, 0xE, 0xF, 0xF), w - 24);
+            r->drawString(L("Özel İsimleri Koru: PC / Telefon uygulamasından ayarlanır.",
+                            "Names to keep untranslated are set in the PC / Phone app."),
+                          false, x + 12, by + 68, 12, tsl::Color(0x9, 0xB, 0xC, 0xF), w - 24);
+        }), 92);
+
+        refreshValues();
+        frame->setContent(list);
+        return frame;
+    }
+
+    void update() override {
+        refreshValues();
+    }
+};
+
+static std::string uiFlag(const std::string& code) {
+    return code == "ZH-TW" ? "" : code;
+}
+
+static void setUiLanguage(const std::string& code) {
+    g_config.uiLang = code;
+    ConfigManager::save(g_config);
+    reloadConfigFromDisk();
+}
+
+// Arayüz dili listesi (her dil kendi adıyla)
+class UiLanguageGui : public tsl::Gui {
+public:
+    tsl::elm::Element* createUI() override {
+        auto* frame = new BrandedOverlayFrame(L("Arayüz Dili", "UI Language"));
+        auto* list  = new tsl::elm::List();
+        const auto add = [&](const I18n::Language& lang) {
+            const std::string code = lang.code;
+            auto* item = new IconListItem(MenuIcon::UiLang, lang.name, g_config.uiLang == code ? "\uE14B" : "");
+            item->setFlag(uiFlag(code));
+            item->setClickListener([code](u64 keys) -> bool {
+                if (!(keys & HidNpadButton_A)) return false;
+                setUiLanguage(code);
+                tsl::goBack();
+                return true;
+            });
+            list->addItem(item);
+        };
+        for (const auto& l : I18n::kLanguages) add(l);
+        list->jumpToItem("", "\uE14B"); // imleç seçili dilde başlar
+        frame->setContent(list);
+        return frame;
+    }
+};
+
 class SettingsGui : public tsl::Gui {
     BrandedOverlayFrame* m_frame = nullptr;
-    IconListItem* m_apiItem = nullptr;
-    IconListItem* m_hotkeyItem = nullptr;
     IconListItem* m_appearanceItem = nullptr;
+    IconListItem* m_hotkeyItem = nullptr;
     IconListItem* m_dstItem = nullptr;
     IconListItem* m_uiLangItem = nullptr;
     IconListItem* m_updateItem = nullptr;
     std::string m_lastLang;
 
-    static std::string getApiSummary() {
-        std::string o = (g_config.ocrApi == OcrApi::GoogleVision) ? "Vision" : "OCR.s";
-        std::string t = (g_config.translateApi == TranslateApi::DeepL) ? "DeepL"
-                      : (g_config.translateApi == TranslateApi::GoogleCloud ? "Google" : "MyMem");
-        return o + " / " + t;
-    }
-
     void refreshValues() {
-        if (m_apiItem)        m_apiItem->setValue(getApiSummary());
+        if (m_appearanceItem) m_appearanceItem->setValue(getOverlayStyleLabel(g_config.overlayStyle));
         if (m_hotkeyItem)     m_hotkeyItem->setValue(getQuickHotkeyLabel(g_config.quickHotkey));
-        if (m_appearanceItem) m_appearanceItem->setValue(std::to_string(g_config.overlayOpacity) + "%");
         if (m_dstItem) {
             m_dstItem->setValue(getLanguageName(g_config.dstLang));
             m_dstItem->setFlag(g_config.dstLang);
         }
         if (m_uiLangItem) {
-            m_uiLangItem->setValue(getLanguageName(g_config.uiLang));
-            m_uiLangItem->setFlag(g_config.uiLang);
+            m_uiLangItem->setValue(I18n::nativeName(g_config.uiLang));
+            m_uiLangItem->setFlag(uiFlag(g_config.uiLang));
         }
         if (m_updateItem)     m_updateItem->setValue(std::string("V") + Updater::CURRENT_VERSION);
     }
@@ -2325,29 +3433,7 @@ class SettingsGui : public tsl::Gui {
         if (!m_frame) return;
         auto* list = new tsl::elm::List();
 
-        // 1) API (OCR API, Çeviri API, API Anahtarları)
-        m_apiItem = new IconListItem(MenuIcon::Api, "API");
-        m_apiItem->setClickListener([](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                tsl::changeTo<ApiMenuGui>();
-                return true;
-            }
-            return false;
-        });
-        list->addItem(m_apiItem);
-
-        // 2) Kısayol (Ayrı menü: Özel Kısayol Kaydet + Hazır Alternatifler)
-        m_hotkeyItem = new IconListItem(MenuIcon::Hotkey, L("Kısayol", "Hotkey"));
-        m_hotkeyItem->setClickListener([](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                tsl::changeTo<HotkeySelectGui>();
-                return true;
-            }
-            return false;
-        });
-        list->addItem(m_hotkeyItem);
-
-        // 3) Görünüm
+        // 1) Görünüm
         m_appearanceItem = new IconListItem(MenuIcon::Appearance, L("Görünüm", "Appearance"));
         m_appearanceItem->setClickListener([](u64 keys) {
             if (keys & HidNpadButton_A) {
@@ -2358,7 +3444,18 @@ class SettingsGui : public tsl::Gui {
         });
         list->addItem(m_appearanceItem);
 
-        // 4) Hedef Dil (Ülke bayrağıyla)
+        // 2) Kısayol
+        m_hotkeyItem = new IconListItem(MenuIcon::Hotkey, L("Kısayol", "Hotkey"));
+        m_hotkeyItem->setClickListener([](u64 keys) {
+            if (keys & HidNpadButton_A) {
+                tsl::changeTo<HotkeySelectGui>();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_hotkeyItem);
+
+        // 3) Hedef Dil (Arayüz Dilinin hemen üstünde)
         m_dstItem = new IconListItem(MenuIcon::Language, L("Hedef Dil", "Target Language"));
         m_dstItem->setFlag(g_config.dstLang);
         m_dstItem->setClickListener([](u64 keys) {
@@ -2370,22 +3467,20 @@ class SettingsGui : public tsl::Gui {
         });
         list->addItem(m_dstItem);
 
-        // 5) Arayüz Dili (TR / EN ülke bayrağıyla)
+        // 4) Arayüz Dili
         m_uiLangItem = new IconListItem(MenuIcon::UiLang, L("Arayüz Dili", "UI Language"));
-        m_uiLangItem->setFlag(g_config.uiLang);
-        m_uiLangItem->setClickListener([this](u64 keys) {
-            if (keys & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right)) {
-                g_config.uiLang = (g_config.uiLang == "TR") ? "EN" : "TR";
-                ConfigManager::save(g_config);
-                refreshValues();
+        m_uiLangItem->setFlag(uiFlag(g_config.uiLang));
+        m_uiLangItem->setClickListener([](u64 keys) {
+            if (keys & HidNpadButton_A) {
+                tsl::changeTo<UiLanguageGui>();
                 return true;
             }
             return false;
         });
         list->addItem(m_uiLangItem);
 
-        // 6) Güncellemeleri Kontrol Et (GitHub -> OVL + NRO)
-        m_updateItem = new IconListItem(MenuIcon::Update, L("Güncellemeleri Kontrol Et", "Check for Updates"));
+        // 5) Güncellemeler
+        m_updateItem = new IconListItem(MenuIcon::Update, L("Güncellemeler", "Updates"));
         m_updateItem->setClickListener([](u64 keys) {
             if (keys & HidNpadButton_A) {
                 tsl::changeTo<UpdateGui>();
@@ -2417,11 +3512,11 @@ public:
                 m_frame->setTitle(L("Ayarlar", "Settings"));
                 m_frame->m_extraFooter = "\uE0EB " + L("Değiştir", "Change");
             }
-            if (m_hotkeyItem)     m_hotkeyItem->setLabel(L("Kısayol", "Hotkey"));
             if (m_appearanceItem) m_appearanceItem->setLabel(L("Görünüm", "Appearance"));
+            if (m_hotkeyItem)     m_hotkeyItem->setLabel(L("Kısayol", "Hotkey"));
             if (m_dstItem)        m_dstItem->setLabel(L("Hedef Dil", "Target Language"));
             if (m_uiLangItem)     m_uiLangItem->setLabel(L("Arayüz Dili", "UI Language"));
-            if (m_updateItem)     m_updateItem->setLabel(L("Güncellemeleri Kontrol Et", "Check for Updates"));
+            if (m_updateItem)     m_updateItem->setLabel(L("Güncellemeler", "Updates"));
         }
         refreshValues();
     }
@@ -2649,7 +3744,7 @@ public:
             r->drawString("TranslateNX", false, baseX + 104, heroY + 44, 24, tsl::Color(0xF, 0xF, 0xF, 0xF));
 
             // Turkuaz V2.0.0 sürüm rozeti
-            const std::string ver = "v2.0.0";
+            const std::string ver = "v" TNX_VERSION;
             auto vdim = r->getTextDimensions(ver, false, 15);
             s32 vbx = baseX + cardW - vdim.first - 24;
             s32 vby = heroY + 24;
@@ -2701,9 +3796,9 @@ public:
                 drawYoutubeLogo(r, baseX + 262, qrY + 20);
                 r->drawString("SertAy", false, baseX + 294, qrY + 36, 16, tsl::Color(0xF, 0xF, 0xF, 0xF));
 
-                // Sağ Alt: TikTok Logosu + sertayintardis
+                // Sağ Alt: TikTok Logosu + cilsertay
                 drawTiktokLogo(r, baseX + 252, qrY + 78);
-                r->drawString("sertayintardis", false, baseX + 281, qrY + 96, 15, tsl::Color(0xC, 0xF, 0xF, 0xF));
+                r->drawString("cilsertay", false, baseX + 281, qrY + 96, 15, tsl::Color(0xC, 0xF, 0xF, 0xF));
                 continue;
             }
 
@@ -2757,73 +3852,48 @@ public:
         std::vector<HelpCard> cards;
         const std::string hk = getQuickHotkeyLabel(g_config.quickHotkey);
 
-        if (g_config.uiLang == "EN") {
-            cards.push_back({MenuIcon::Help, tsl::Color(0x4, 0xE, 0xA, 0xF), "Contact & Support", {}, true});
-            cards.push_back({MenuIcon::Settings, tsl::Color(0xF, 0x5, 0x5, 0xF), "Requirements & Memory", {
-                "Firmware: 23.x+  |  Atmosphère: 1.12.1+",
-                "Ultrahand Overlay: 2.5.4+  |  nx-ovlloader: v2.0.3+",
-                "Required: Ultrahand > + > System > Overlay Memory = 10 MB",
-                "(Classic List mode also works on 6 MB RAM.)"
-            }});
-            cards.push_back({MenuIcon::Hotkey, tsl::Color(0xF, 0xC, 0x2, 0xF), "In-Game Hotkey (Translate)", {
-                "Press " + hk + " in-game to translate the screen instantly.",
-                "Boxes stay on screen until you press " + hk + " again.",
-                "Same screen = hide boxes; new text = translate directly in 1 press!"
-            }});
-            cards.push_back({MenuIcon::Live, tsl::Color(0x2, 0xF, 0x6, 0xF), "Live Auto-Translate", {
-                "Auto-crops active text band for 3x faster OCR.",
-                "Press " + hk + " in Live Mode to Pause / Resume (0 tokens while paused!).",
-                "160-line SD cache translates repeated menus/HUD in 0ms for free."
-            }});
-            cards.push_back({MenuIcon::Mode, tsl::Color(0x3, 0xD, 0xF, 0xF), "Translation Modes", {
-                "Full Screen: In-place boxes over the entire screen.",
-                "Selected Area: Opens area editor and translates your box region.",
-                "Classic List: Touch-scrollable left sidebar (low RAM friendly!)."
-            }});
-            cards.push_back({MenuIcon::Area, tsl::Color(0xA, 0x7, 0xF, 0xF), "Area Editor Controls", {
-                "L-Stick / D-Pad: Move box  |  R-Stick / ZL+D-Pad: Resize",
-                "Touch: Drag to draw  |  A: Save  |  X: Reset  |  B: Cancel"
-            }});
-            cards.push_back({MenuIcon::Key, tsl::Color(0x5, 0xB, 0xF, 0xF), "Free API Limits & Setup", {
-                "Google Vision: 1,000/mo free (Recommended OCR).",
-                "OCR.space: 500/day free (No card needed).",
-                "DeepL: 500K-1M chars free  |  Google Translate: 500K/mo.",
-                "Enter keys via Hbmenu > TranslateNX or config/translate/config.ini."
-            }});
-        } else {
-            cards.push_back({MenuIcon::Help, tsl::Color(0x4, 0xE, 0xA, 0xF), "İletişim & Destek", {}, true});
-            cards.push_back({MenuIcon::Settings, tsl::Color(0xF, 0x5, 0x5, 0xF), "Gereksinimler & Bellek", {
-                "Firmware: 23.x ve üstü  |  Atmosphère: 1.12.1+",
-                "Ultrahand Overlay: 2.5.4+  |  nx-ovlloader: v2.0.3+",
-                "Zorunlu: Ultrahand > + > System > Overlay Memory = 10 MB",
-                "(Klasik Liste modu 6 MB RAM'de de çalışır.)"
-            }});
-            cards.push_back({MenuIcon::Hotkey, tsl::Color(0xF, 0xC, 0x2, 0xF), "Kısayol ile Çevir (Tek Tuş!)", {
-                "Oyundayken " + hk + " bas: ekranı o an çevirir.",
-                "Kutular sen tekrar " + hk + " basana kadar ekranda sabit kalır.",
-                "Aynı ekrandaysa kapatır, yeni yazı varsa tek tuşla direkt yeni yazıyı çevirir!"
-            }});
-            cards.push_back({MenuIcon::Live, tsl::Color(0x2, 0xF, 0x6, 0xF), "Canlı Çevir (Otomatik)", {
-                "Aktif yazı şeridini otomatik kırparak 3 kat hızlı çevirir.",
-                "Canlı modda " + hk + " tuşu Duraklat / Devam Et yapar (duraklatınca 0 token!).",
-                "160 satırlık kalıcı SD önbellek aynı menü/HUD yazılarını 0ms'de bedava çevirir."
-            }});
-            cards.push_back({MenuIcon::Mode, tsl::Color(0x3, 0xD, 0xF, 0xF), "Çeviri Modları", {
-                "Tam Ekran: Tüm ekrandaki yazıların üstüne yerinde çeviri.",
-                "Seçili Alan: Alan ayarlama açılır, sadece seçtiğin bölge çevrilir.",
-                "Klasik Liste: Dokunmatik kaydırılabilen sol panel (düşük RAM!)."
-            }});
-            cards.push_back({MenuIcon::Area, tsl::Color(0xA, 0x7, 0xF, 0xF), "Alan Ayarlama Kontrolleri", {
-                "Sol Analog / D-Pad: Taşı  |  Sağ Analog / ZL+D-Pad: Boyut",
-                "Dokunmatik: Çiz  |  A: Kaydet  |  X: Sıfırla  |  B: İptal"
-            }});
-            cards.push_back({MenuIcon::Key, tsl::Color(0x5, 0xB, 0xF, 0xF), "Ücretsiz API Limitleri & Kurulum", {
-                "Google Vision: Aylık 1.000 ücretsiz (Önerilen OCR).",
-                "OCR.space: Günlük 500 ücretsiz (Kart gerektirmez).",
-                "DeepL: 500K-1M karakter ücretsiz | Google: Aylık 500K.",
-                "Anahtar girişi: Hbmenu > TranslateNX veya config/translate/config.ini."
-            }});
-        }
+        const tsl::Color red(0xF, 0x5, 0x5, 0xF), gold(0xF, 0xC, 0x2, 0xF), green(0x2, 0xF, 0x6, 0xF), sky(0x3, 0xD, 0xF, 0xF),
+                         violet(0xA, 0x7, 0xF, 0xF), aqua(0x0, 0xF, 0xE, 0xF), blue(0x5, 0xB, 0xF, 0xF);
+        cards.push_back({MenuIcon::Help, tsl::Color(0x4, 0xE, 0xA, 0xF), L("İletişim & Destek", "Contact & Support"), {}, true});
+        cards.push_back({MenuIcon::Settings, red, L("Gereksinimler & Bellek", "Requirements & Memory"), {
+            "Firmware 23.x+  |  Atmosphère 1.12.1+",
+            "Ultrahand Overlay 2.5.4+  |  nx-ovlloader 2.0.3+",
+            L("Zorunlu: Ultrahand > + > System > Overlay Memory = 10 MB", "Required: Ultrahand > + > System > Overlay Memory = 10 MB"),
+            L("Klasik Liste modu 6 MB bellekle de çalışır.", "Classic List mode also works with 6 MB of memory.")
+        }});
+        cards.push_back({MenuIcon::Hotkey, gold, L("Kısayol ile Çevir", "In-Game Hotkey"), {
+            Lf("Oyundayken {0} bas: ekran o an çevrilir.", "Press {0} in-game to translate the screen instantly.", hk),
+            Lf("Kutular sen tekrar {0} basana kadar ekranda kalır.", "Boxes stay on screen until you press {0} again.", hk),
+            L("Ekran değiştiyse aynı tuş doğrudan yeni yazıyı çevirir.", "If the screen has changed, the same press translates the new text.")
+        }});
+        cards.push_back({MenuIcon::Live, green, L("Canlı Çevir", "Live Translate"), {
+            L("Oyun oynarken yeni yazıları kendiliğinden bulup çevirir.", "Finds and translates new text by itself while you play."),
+            Lf("Canlı modda {0} duraklatır / devam ettirir.", "Press {0} in Live Mode to pause or resume.", hk),
+            L("Daha önce çevrilen yazılar SD karttan anında ve ücretsiz gelir.", "Text translated before comes from the SD card, instantly and for free.")
+        }});
+        cards.push_back({MenuIcon::Mode, sky, L("Çeviri Modları", "Translation Modes"), {
+            L("Tam Ekran: Çeviriyi tüm ekranda yazının üstüne koyar.", "Full Screen: Puts the translation over the text on the whole screen."),
+            L("Seçili Alan: Yalnızca seçtiğin bölgeyi çevirir.", "Selected Area: Translates only the area you draw."),
+            L("Klasik Liste: Yanda kaydırılabilir panel, az bellek kullanır.", "Classic List: A scrollable side panel that needs little memory."),
+            L("Orijinal Metin: Orijinal yazıyı üstte, çevirisini altında gösterir.", "Original Text: Shows the original on top and the translation below it.")
+        }});
+        cards.push_back({MenuIcon::Area, violet, L("Alan Ayarlama Kontrolleri", "Area Editor Controls"), {
+            L("Sol Analog / D-Pad: Taşı  |  Sağ Analog / ZL+D-Pad: Boyut", "Left Stick / D-Pad: Move  |  Right Stick / ZL+D-Pad: Resize"),
+            L("Dokunmatik: Çiz  |  A: Kaydet  |  X: Sıfırla  |  B: İptal", "Touch: Draw  |  A: Save  |  X: Reset  |  B: Cancel")
+        }});
+        cards.push_back({MenuIcon::Live, aqua, L("Telefon / PC Bağlantısı (En Hızlı)", "Phone / PC Connection (Fastest)"), {
+            L("En iyi performansı bu verir: yazı okuma ve çeviriyi telefonun ya da PC'n yapar.", "Best performance: your phone or PC reads and translates the text."),
+            L("1) Telefona veya PC'ye TranslateNX'i kur ve başlat. İkisi de aynı ağda olmalı.", "1) Install and start TranslateNX on the phone or PC, on the same network."),
+            L("2) Overlay'de PC / Telefon ile'yi seç; cihaz kendiliğinden bulunur.", "2) Choose With PC / Phone in the overlay; the device is found by itself."),
+            L("Overlay ayarlarını bağlıyken telefondan ya da PC'den de değiştirebilirsin.", "While connected, you can also change the overlay settings on the phone or PC."),
+            L("Köprü şart değil: kapalıyken Switch, kendi API anahtarlarınla çevirir.", "A Bridge is optional: without it, the Switch translates with your own API keys.")
+        }});
+        cards.push_back({MenuIcon::Key, blue, L("Ücretsiz API Limitleri", "Free API Limits"), {
+            L("Google Vision: Ayda 1.000 ücretsiz istek (önerilen OCR).", "Google Vision: 1,000 free requests a month (recommended OCR)."),
+            L("OCR.space: Günde 500 ücretsiz istek, kart gerekmez.", "OCR.space: 500 free requests a day, no card needed."),
+            L("DeepL ve Google Translate: Ayda 500.000 karakter ücretsiz.", "DeepL and Google Translate: 500,000 free characters a month."),
+            L("Anahtarları TranslateNX uygulamasından girebilirsin.", "Enter your keys in the TranslateNX app (hbmenu).")
+        }});
 
         frame->setContent(new StyledHelpView(std::move(cards)));
         return frame;
@@ -2837,9 +3907,14 @@ public:
 struct LaidOutBox {
     s32 x = 0, y = 0, w = 0, h = 0;
     s32 origX = 0, origY = 0;
+    s32 padX = 5;
     u32 fontSize = 18;
     bool centerText = false;
+    bool rtl = false;           // Arapça/İbranice: satırlar sağa yaslanır
     std::vector<std::string> lines;
+    u32 origFont = 0;           // çift dilli gösterim: orijinal metin çevirinin üstünde
+    bool origRtl = false;
+    std::vector<std::string> origLines;
 };
 
 static std::vector<LaidOutBox> buildOnScreenBoxLayout(tsl::gfx::Renderer* r,
@@ -2851,18 +3926,13 @@ static std::vector<LaidOutBox> buildOnScreenBoxLayout(tsl::gfx::Renderer* r,
 
     const s32 scrW = 1280;
     const s32 scrH = 720;
-    const s32 padX = 5;
-    const s32 padY = 3;
+    const s32 padX = (cfg.overlayBoxPad == "compact") ? 3 : (cfg.overlayBoxPad == "large" ? 10 : 5);
+    const s32 padY = (cfg.overlayBoxPad == "compact") ? 2 : (cfg.overlayBoxPad == "large" ? 7 : 3);
 
-    // 1) Önce tüm geçerli OCR kutularının ham piksel dikdörtgenlerini topla (komşu satır/sütun sınırlarını bilmek için!)
-    struct RawRect {
-        size_t idx;
-        s32 x, y, w, h;
-        int lineCount;
-    };
     size_t count = std::min(words.size(), translated.size());
-    std::vector<RawRect> rawRects;
-    rawRects.reserve(count);
+    std::vector<BoxLayout::Item> items;
+    std::vector<BoxLayout::Rect> keepClear; // çevrilmeyen yazılar: başka kutular bunları kapatmasın
+    items.reserve(count);
     auto sameShortTextIgnoreCase = [](const std::string& a, const std::string& b) -> bool {
         auto trimFold = [](const std::string& s) {
             size_t lo = 0, hi = s.size();
@@ -2881,257 +3951,132 @@ static std::vector<LaidOutBox> buildOnScreenBoxLayout(tsl::gfx::Renderer* r,
     };
 
     for (size_t i = 0; i < count; ++i) {
-        if (translated[i].empty() || translated[i] == " ") continue;
         const auto& w = words[i];
-        // Çeviri orijinal kısa metinle birebir aynıysa ("Freya" -> "Freya") üstüne gereksiz siyah kutu çizme
-        if (w.lineCount <= 1 && sameShortTextIgnoreCase(w.text, translated[i])) continue;
         s32 ox = std::clamp(static_cast<s32>(std::lround(w.x * scrW)), 0, scrW - 8);
         s32 oy = std::clamp(static_cast<s32>(std::lround(w.y * scrH)), 0, scrH - 8);
         s32 ow = std::clamp(static_cast<s32>(std::lround(w.w * scrW)), 16, scrW - ox);
         s32 oh = std::clamp(static_cast<s32>(std::lround(w.h * scrH)), 14, scrH - oy);
-        rawRects.push_back({i, ox, oy, ow, oh, std::max(1, w.lineCount)});
+        // Çeviri orijinal kısa metinle birebir aynıysa ("Freya" -> "Freya") üstüne gereksiz siyah kutu çizme
+        if (translated[i].empty() || translated[i] == " " ||
+            (w.lineCount <= 1 && sameShortTextIgnoreCase(w.text, translated[i]))) {
+            keepClear.push_back({ox, oy, ox + ow, oy + oh});
+            continue;
+        }
+        BoxLayout::Item it;
+        it.x = ox; it.y = oy; it.w = ow; it.h = oh;
+        it.lines = std::max(1, w.lineCount);
+        it.src   = i;
+        it.text  = translated[i];
+        if (cfg.overlayDual && w.text != translated[i]) it.orig = w.text;
+        items.push_back(std::move(it));
     }
+    if (items.empty()) return boxes;
 
-    auto wrapMultiParagraph = [&](const std::string& text, s32 boxWidth, u32 fs) {
-        s32 innerW = std::max(28, boxWidth - padX * 2);
+    BoxLayout::Options opt;
+    opt.scrW = scrW; opt.scrH = scrH;
+    opt.padX = padX; opt.padY = padY;
+    opt.fixedFont = (cfg.overlayFontScale == "small") ? 14 : (cfg.overlayFontScale == "medium") ? 18
+                  : (cfg.overlayFontScale == "large") ? 22 : 0;
+
+    auto measure = [&](const std::string& s, int fs) -> int {
+        tsl::gfx::Renderer::RawTextScope raw;
+        return r->getTextDimensions(RtlShaper::shapeLineForDisplay(s), false, static_cast<u32>(fs)).first;
+    };
+    auto wrap = [&](const std::string& text, int innerW, int fs) {
+        const int dir = RtlShaper::isRtlText(text) ? 1 : 0;
         std::vector<std::string> out;
         size_t pos = 0;
         while (pos <= text.size()) {
-            size_t nl = text.find('\n', pos);
-            std::string seg = (nl == std::string::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
-            auto part = tsl::wrapText(seg, static_cast<float>(innerW), "word", false, "", 0.0f, fs);
+            const size_t nl = text.find('\n', pos);
+            const std::string seg = (nl == std::string::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
+            auto part = tsl::wrapText(seg, static_cast<float>(innerW), "word", false, "", 0.0f, static_cast<size_t>(fs));
+            // Japonca/Çincede satır sonu noktalaması sınırı aşabilir: bir harf dar kır ki kesilmesin
+            if (innerW > fs * 3 && std::any_of(part.begin(), part.end(), [&](const std::string& ln) { return measure(ln, fs) > innerW; }))
+                part = tsl::wrapText(seg, static_cast<float>(innerW - fs), "word", false, "", 0.0f, static_cast<size_t>(fs));
             if (part.empty() && !seg.empty()) part.push_back(seg);
-            for (auto& ln : part) out.push_back(RtlShaper::shapeLineForDisplay(ln));
+            for (auto& ln : part) out.push_back(RtlShaper::shapeLineForDisplay(ln, nullptr, dir));
             if (nl == std::string::npos) break;
             pos = nl + 1;
         }
-        if (out.empty()) out.push_back(RtlShaper::shapeLineForDisplay(text));
+        if (out.empty()) out.push_back(RtlShaper::shapeLineForDisplay(text, nullptr, dir));
         return out;
     };
 
-    for (size_t rIdx = 0; rIdx < rawRects.size(); ++rIdx) {
-        const auto& rr = rawRects[rIdx];
-        const std::string& trText = translated[rr.idx];
-        const s32 origX = rr.x;
-        const s32 origY = rr.y;
-        const s32 origW = rr.w;
-        const s32 origH = rr.h;
-
-        // Aynı yatay şeritteki sol/sağ VE aynı dikey sütundaki üst/alt komşu kutuların sınırlarını bul!
-        s32 leftBound   = 6;
-        s32 rightBound  = scrW - 6;
-        s32 topBound    = 6;
-        s32 bottomBound = scrH - 6;
-        for (size_t k = 0; k < rawRects.size(); ++k) {
-            if (k == rIdx) continue;
-            const auto& nb = rawRects[k];
-            bool sameBand = (nb.y < origY + origH + 4) && (nb.y + nb.h > origY - 4);
-            if (sameBand) {
-                if (nb.x >= origX + origW - 4) {
-                    rightBound = std::min(rightBound, nb.x - 4);
-                } else if (nb.x + nb.w <= origX + 4) {
-                    leftBound = std::max(leftBound, nb.x + nb.w + 4);
-                }
-            }
-            bool sameCol = (nb.x < origX + origW + 6) && (nb.x + nb.w > origX - 6);
-            if (sameCol) {
-                const s32 nbCy = nb.y + nb.h / 2;
-                const s32 curCy = origY + origH / 2;
-                if (nb.y + nb.h <= origY + 4 && nbCy < curCy) {
-                    topBound = std::max(topBound, (origY + (nb.y + nb.h)) / 2 + 1);
-                } else if (nb.y >= origY + origH - 4 && nbCy > curCy) {
-                    bottomBound = std::min(bottomBound, (nb.y + (origY + origH)) / 2 - 1);
-                }
-            }
-        }
-        if (rightBound < leftBound + origW + padX * 2) {
-            leftBound  = std::max(6, origX - padX);
-            rightBound = std::min(scrW - 6, origX + origW + padX);
-        }
-        if (bottomBound < topBound + origH) {
-            topBound    = std::max(6, origY - padY);
-            bottomBound = std::min(scrH - 6, origY + origH + padY);
-        }
-
-        // 2) Gerçek tek-satır yüksekliğine (origH / lineCount) tam oturan başlangıç font boyutu (10..20)
-        u32 fontSize = 16;
-        if (cfg.overlayFontScale == "small") {
-            fontSize = 14;
-        } else if (cfg.overlayFontScale == "medium") {
-            fontSize = 18;
-        } else if (cfg.overlayFontScale == "large") {
-            fontSize = 22;
-        } else {
-            const s32 singleLineH = std::max(13, origH / std::max(1, rr.lineCount));
-            int rawFs = std::clamp(static_cast<int>(std::lround(singleLineH * 0.70f)), 11, 20);
-            fontSize = static_cast<u32>(((rawFs + 1) / 2) * 2); // 12, 14, 16, 18, 20
-        }
-
-        const s32 baseW    = std::clamp(origW + padX * 2, 26, scrW - 12);
-        const s32 availW   = std::max(baseW, rightBound - leftBound);
-        const s32 maxGrowW = std::min(availW, origW + padX * 2 + 120);
-        const s32 slotMaxH = std::max(origH + padY * 2, bottomBound - topBound);
-        const s32 maxFitH  = std::min(slotMaxH, origH + padY * 2 + 6);
-
-        auto calcHeight = [&](const std::vector<std::string>& lns, u32 fs) -> s32 {
-            s32 step = static_cast<s32>(fs) + ((lns.size() >= 3) ? 2 : 3);
-            return static_cast<s32>(lns.size()) * step + padY * 2;
-        };
-
-        // Önce TAM orijinal kutu genişliğine (baseW) sığdırmayı dene!
-        s32 curW = baseW;
-        std::vector<std::string> lines = wrapMultiParagraph(trText, curW, fontSize);
-        s32 neededH = calcHeight(lines, fontSize);
-
-        // Sığmadıysa önce komşu sütuna taşmadan genişlet (maxGrowW)
-        if (neededH > maxFitH && curW < maxGrowW) {
-            curW = maxGrowW;
-            lines = wrapMultiParagraph(trText, curW, fontSize);
-            neededH = calcHeight(lines, fontSize);
-        }
-
-        // Hâlâ dikeyde taşıyorsa kutuyu şişirip alt satıra bindirmek yerine fontu küçült (min 10)
-        while (neededH > maxFitH && fontSize > 10) {
-            fontSize = (fontSize >= 14) ? (fontSize - 2) : (fontSize - 1);
-            lines = wrapMultiParagraph(trText, curW, fontSize);
-            neededH = calcHeight(lines, fontSize);
-        }
-
-        s32 maxLineW = 0;
-        for (const auto& ln : lines) {
-            s32 lw = r->getTextDimensions(ln, false, fontSize).first;
-            if (lw > maxLineW) maxLineW = lw;
-        }
-
-        const s32 origCx = origX + origW / 2;
-        const bool isCenteredOnScreen = (std::abs(origCx - (scrW / 2)) <= 95);
-        const s32 maxAllowedBoxW = std::max(origW + padX * 2, availW);
-
-        // Eğer sığdırılan satır maxAllowedBoxW'yi aşıyorsa KESME: önce box'a göre tekrar sar, tek kelimeyse fontu 10'a indir!
-        if (maxLineW + padX * 2 > maxAllowedBoxW) {
-            lines = wrapMultiParagraph(trText, maxAllowedBoxW, fontSize);
-            maxLineW = 0;
-            for (const auto& ln : lines) {
-                s32 lw = r->getTextDimensions(ln, false, fontSize).first;
-                if (lw > maxLineW) maxLineW = lw;
-            }
-            if (maxLineW + padX * 2 > maxAllowedBoxW && fontSize > 10) {
-                fontSize = 10;
-                lines = wrapMultiParagraph(trText, maxAllowedBoxW, fontSize);
-                maxLineW = 0;
-                for (const auto& ln : lines) {
-                    s32 lw = r->getTextDimensions(ln, false, fontSize).first;
-                    if (lw > maxLineW) maxLineW = lw;
-                }
-            }
-            neededH = calcHeight(lines, fontSize);
-        }
-
+    auto placed = BoxLayout::layout(std::move(items), opt, measure, wrap, keepClear);
+    boxes.reserve(placed.size());
+    for (auto& p : placed) {
+        const auto& srcWord = words[p.src];
         LaidOutBox box;
-        box.fontSize   = fontSize;
-        box.origX      = origX;
-        box.origY      = origY;
-        box.centerText = (lines.size() == 1 && (isCenteredOnScreen || origW < 140));
-        box.lines      = std::move(lines);
-        // Tek satırlık kısa/diyalog kutularında komşu sütun engellemiyorsa alttaki orijinal yazıyı tam ört ("Ho...u?" taşmasın)
-        s32 minBoxW = maxLineW + padX * 2;
-        if (box.lines.size() == 1 && origW <= 760) {
-            s32 coverW = std::min(origW + padX * 2, std::max(26, rightBound - leftBound));
-            minBoxW = std::max(minBoxW, coverW);
-        }
-        box.w = std::clamp(minBoxW, 26, scrW - 12);
-        box.h = std::clamp(neededH, 18, scrH - 16);
-
-        // Yatay konum:
-        // - Ekran ortası veya kısa buton/etiket ise merkeze hizala; uzun paragrafta sol kenarı sabitle!
-        if (isCenteredOnScreen || (box.lines.size() == 1 && origW < 140)) {
-            box.x = origCx - box.w / 2;
-        } else {
-            box.x = origX - padX;
-        }
-        if (box.x + box.w > rightBound) box.x = rightBound - box.w;
-        if (box.x < leftBound)          box.x = leftBound;
-        box.x = std::clamp(box.x, 6, scrW - 6 - box.w);
-
-        // Dikey konum: orijinal yazının dikey merkezine kilitle ve komşu satır sınırına (topBound..bottomBound) uy!
-        s32 origCy = origY + origH / 2;
-        box.y = origCy - box.h / 2;
-        if (bottomBound - topBound >= box.h) {
-            if (box.y + box.h > bottomBound) box.y = bottomBound - box.h;
-            if (box.y < topBound)            box.y = topBound;
-        }
-        box.y = std::clamp(box.y, 6, scrH - 6 - box.h);
-
+        box.x = p.x; box.y = p.y; box.w = p.w; box.h = p.h;
+        box.origX = p.origX; box.origY = p.origY;
+        box.padX         = padX;
+        box.fontSize     = static_cast<u32>(p.fontSize);
+        box.centerText   = p.centerText;
+        box.rtl          = RtlShaper::isRtlText(translated[p.src]);
+        box.lines        = std::move(p.lines);
+        box.origFont     = static_cast<u32>(p.origFont);
+        box.origRtl      = RtlShaper::isRtlText(srcWord.text);
+        box.origLines    = std::move(p.origLines);
         boxes.push_back(std::move(box));
-    }
-
-    std::sort(boxes.begin(), boxes.end(), [](const LaidOutBox& a, const LaidOutBox& b) {
-        if (std::abs(a.y - b.y) < 10) return a.x < b.x;
-        return a.y < b.y;
-    });
-
-    // 3 geçişli sıkı çakışma çözücü: kutuları dışarı fırlatmadan üst üste binmeyi %100 temizle!
-    for (int pass = 0; pass < 3; ++pass) {
-        for (size_t i = 0; i < boxes.size(); ++i) {
-            for (size_t j = 0; j < i; ++j) {
-                bool hOverlap = (boxes[i].x < boxes[j].x + boxes[j].w - 1) &&
-                                (boxes[i].x + boxes[i].w - 1 > boxes[j].x);
-                bool vOverlap = (boxes[i].y < boxes[j].y + boxes[j].h + 2) &&
-                                (boxes[i].y + boxes[i].h + 2 > boxes[j].y);
-                if (!hOverlap || !vOverlap) continue;
-
-                // Yalnızca gerçekten aynı yatay satırda yan yana duran kutuları makul mesafede (<=48px) sağa kaydır
-                if (std::abs(boxes[i].y - boxes[j].y) < 10 &&
-                    boxes[i].origX >= boxes[j].origX + 16) {
-                    s32 targetX = boxes[j].x + boxes[j].w + 3;
-                    if (targetX - boxes[i].x <= 48 && targetX + boxes[i].w <= scrW - 6) {
-                        boxes[i].x = targetX;
-                        continue;
-                    }
-                }
-
-                // Dikey çakışma: alttaki kutuyu üsttekinin hemen altına (+2px temiz boşlukla) yerleştir!
-                s32 targetY = boxes[j].y + boxes[j].h + 2;
-                if (boxes[i].y < targetY) {
-                    s32 need = targetY - boxes[i].y;
-                    s32 pullUp = std::min(need / 3, std::max(0, boxes[j].y - 6));
-                    if (pullUp > 0 && j == 0) {
-                        boxes[j].y -= pullUp;
-                        targetY -= pullUp;
-                    }
-                    boxes[i].y = std::min(targetY, scrH - 6 - boxes[i].h);
-                }
-            }
-        }
     }
     return boxes;
 }
 
-static void drawOnScreenBoxes(tsl::gfx::Renderer* r, const std::vector<LaidOutBox>& boxes, const Config& cfg) {
-    const tsl::Color boxCol = getOverlayBoxColor(cfg);
-    const tsl::Color txtCol = getOverlayTextColor(cfg);
-    const tsl::Color brdCol = getOverlayBorderColor(cfg);
+static void drawOnScreenBoxes(tsl::gfx::Renderer* r, const std::vector<LaidOutBox>& boxes, const Config& cfg, int fadeStep = 4) {
+    static constexpr u8 kFadeAlpha[5] = {0x0, 0x5, 0x9, 0xD, 0xF};
+    const u8 fadeA = kFadeAlpha[std::clamp(fadeStep, 1, 4)];
+    const u8 userAlpha = opacityPercentToAlpha4(cfg.overlayOpacity);
+    const u8 effBgA = static_cast<u8>(std::max<int>(1, (static_cast<int>(userAlpha) * static_cast<int>(fadeA) + 7) / 15));
+    const bool autoTxt = (cfg.overlayTextColor == "auto");
+    const tsl::Color defBoxCol = getOverlayBoxColor(cfg);
+    const tsl::Color defTxtCol = getOverlayTextColor(cfg);
+    const tsl::Color defBrdCol = getOverlayBorderColor(cfg);
 
     for (const auto& box : boxes) {
-        r->drawRect(box.x, box.y, box.w, box.h, boxCol);
-        if (cfg.overlayBorder) {
-            r->drawEmptyRect(box.x, box.y, box.w, box.h, brdCol);
-        }
-        const s32 lineStep = static_cast<s32>(box.fontSize) + ((box.lines.size() >= 3) ? 2 : 3);
-        const s32 totalTextH = static_cast<s32>(box.lines.size()) * lineStep;
-        s32 curTop = box.y + std::max(1, (box.h - totalTextH) / 2);
-        for (const auto& ln : box.lines) {
-            s32 baseline = r->getVerticalCenterBaseline(curTop, lineStep, box.fontSize);
-            s32 drawX = box.x + 5;
-            if (box.centerText) {
-                s32 lw = r->getTextDimensions(ln, false, box.fontSize).first;
-                if (lw < box.w - 10) {
-                    drawX = box.x + (box.w - lw) / 2;
-                }
+        tsl::Color txtCol = autoTxt
+            ? (cfg.overlayBoxColor == "white" ? tsl::Color(0x0, 0x0, 0x0, fadeA) : tsl::Color(0xF, 0xF, 0xF, fadeA))
+            : tsl::Color(defTxtCol.r, defTxtCol.g, defTxtCol.b, fadeA);
+        tsl::Color bgCol = defBoxCol;
+        if (cfg.overlayStyle != "classic") {
+            // Sinema altyazısı şeridi: kullanıcının saydamlığı + isteğe bağlı çerçeve & yazı rengi
+            const u8 cinBrA = static_cast<u8>(std::min<int>(0x7, fadeA));
+            bgCol = tsl::Color(0x0, 0x1, 0x1, effBgA);
+            r->drawRoundedRect(static_cast<float>(box.x), static_cast<float>(box.y),
+                               static_cast<float>(box.w), static_cast<float>(box.h), 6.0f, bgCol);
+            if (cfg.overlayBorder) {
+                r->drawEmptyRect(box.x, box.y, box.w, box.h, tsl::Color(0x6, 0x8, 0xA, cinBrA));
             }
-            r->drawString(ln, false, drawX, baseline, box.fontSize, txtCol, box.w - 10);
-            curTop += lineStep;
+            if (autoTxt) txtCol = tsl::Color(0xF, 0xF, 0xF, fadeA);
+        } else {
+            r->drawRect(box.x, box.y, box.w, box.h, tsl::Color(defBoxCol.r, defBoxCol.g, defBoxCol.b, effBgA));
+            if (cfg.overlayBorder) {
+                r->drawEmptyRect(box.x, box.y, box.w, box.h, defBrdCol);
+            }
         }
+        tsl::gfx::Renderer::RawTextScope raw; // satırlar zaten sıralı
+        const s32 totalTextH = BoxLayout::textHeight(box.lines.size(), static_cast<int>(box.fontSize),
+                                                     box.origLines.size(), static_cast<int>(box.origFont));
+        s32 curTop = box.y + std::max(1, (box.h - totalTextH) / 2);
+        auto drawBlock = [&](const std::vector<std::string>& lines, u32 fs, bool rtl, tsl::Color col) {
+            const s32 lineStep = BoxLayout::lineStep(static_cast<int>(fs), lines.size());
+            for (const auto& ln : lines) {
+                s32 baseline = r->getVerticalCenterBaseline(curTop, lineStep, fs);
+                s32 drawX = box.x + box.padX;
+                if (box.centerText || rtl) {
+                    s32 lw = r->getTextDimensions(ln, false, fs).first;
+                    if (lw < box.w - box.padX * 2) {
+                        drawX = box.centerText ? box.x + (box.w - lw) / 2 : box.x + box.w - box.padX - lw;
+                    }
+                }
+                r->drawString(ln, false, drawX, baseline, fs, col, box.w - box.padX * 2 + 2);
+                curTop += lineStep;
+            }
+        };
+        if (!box.origLines.empty()) {
+            drawBlock(box.origLines, box.origFont, box.origRtl, dimTextColor(txtCol, bgCol));
+            curTop += BoxLayout::kDualGap;
+        }
+        drawBlock(box.lines, box.fontSize, box.rtl, txtCol);
     }
 }
 
@@ -3249,7 +4194,7 @@ public:
                 r->drawRect(16, 220, tsl::cfg::FramebufferWidth - 32, 160, tsl::Color(0x1, 0x0, 0x0, 0xE));
                 r->drawEmptyRect(16, 220, tsl::cfg::FramebufferWidth - 32, 160, tsl::Color(0xF, 0x4, 0x4, 0xF));
                 std::string warn = L("Tam ekran için Overlay Memory 10 MB olmalı! [B] Geri",
-                                     "Overlay Memory must be 10 MB for Full Screen! [B] Back");
+                                     "Overlay Memory must be 10 MB for Full Screen!   [B] Back");
                 auto lines = tsl::wrapText(warn, static_cast<float>(tsl::cfg::FramebufferWidth - 64), "word", false, "", 0.0f, 18);
                 s32 ty = 265;
                 for (const auto& ln : lines) {
@@ -3406,18 +4351,44 @@ void openRegionSelector() {
 // ═══════════════════════════════════════════════════════════════════════════
 namespace {
 
-constexpr u64 LiveIdleStepMs         = 115;                // Core 3 & caps:sc dostu hızlı tarama aralığı (~115 ms)
-constexpr u64 LiveSettleStepMs       = 75;                 // Kararlılık doğrulama aralığı (~75 ms)
-constexpr u64 LiveOcrCooldownNs      = 380'000'000ULL;     // Normal çeviriler arası güvenlik soğuması (0.38 sn)
-constexpr u64 LiveWasteBackoffNs     = 4'000'000'000ULL;   // Boşa giden (aynı metin / metin yok) OCR sonrası 4 sn kota koruması!
-constexpr u64 LiveErrorDelayMs       = 2500;               // Hata sonrası bekleme
+constexpr u64 LiveIdleStepMs         = 60;                 // Ekran tarama aralığı (yakalama + analiz süresine EKLENİR)
+constexpr u64 LiveSettleStepMs       = 35;                 // Yazı otururken tarama aralığı
+constexpr u64 LiveSettleMaxMs        = 600;                // Sahne kıpırdasa da yazı görüldükten en geç bu kadar sonra çevir
+constexpr u64 LiveSettleTypingMaxMs  = 1600;               // Yazı oturmadan çizgiler kıpırdıyorsa en uzun bekleme
+constexpr u64 LiveTypingMaxMs        = 9000;               // Harf harf GERÇEKTEN uzayan yazıda en uzun bekleme
+constexpr u64 LiveOcrCooldownNs      = 250'000'000ULL;     // Normal çeviriler arası güvenlik soğuması
+constexpr u64 LiveWasteBackoffNs     = 1'000'000'000ULL;   // Boşa giden OCR sonrası bekleme: 1 -> 2 -> 4 sn (üst üste boşa giderse)
+constexpr u64 LiveErrorDelayMs       = 1500;               // Hata sonrası bekleme: 1.5 -> 3 -> 6 -> 12 sn
 
 enum class LiveOcrOutcome {
     NewTranslation,
     SameText,
     NoText,
+    StillTyping,    // OCR sürerken yazı uzadı: yarım cümle çevrilmedi
     Error
 };
+
+// Harf harf yazılan metnin duraksamalarını oyundan öğrenir. Bekleme yalnızca uzadığı görülen yazıya uygulanır;
+// bir anda beliren yazı hiç bekletilmez. (PC: bridge_server.py TypingPace)
+struct TypingPace {
+    u64 waitMs     = 0;
+    int calm       = 0;
+    int translated = 0;
+    void early() { waitMs = std::min<u64>(1200, waitMs == 0 ? 500 : waitMs + 250); calm = 0; }
+    void finished(bool typed) {
+        ++translated;
+        calm = typed ? 0 : calm + 1;
+        if (calm >= 6) waitMs = 0;
+    }
+    u64 stillNeededMs() const { return std::max<u64>(220, waitMs); }
+};
+
+// cur, prev'in uzamış hali mi? (son iki harf yarım okunmuş olabilir)
+static bool textTypedOn(const std::string& cur, const std::string& prev) {
+    if (prev.size() < 3 || cur.size() <= prev.size()) return false;
+    const size_t n = std::max<size_t>(3, prev.size() - 2);
+    return cur.compare(0, n, prev, 0, n) == 0;
+}
 
 std::atomic<bool>     g_liveStop{true};
 std::atomic<bool>     g_liveFinished{true};
@@ -3427,8 +4398,10 @@ std::atomic<bool>     g_classicFocusActive{false};
 std::atomic<bool>     g_classicFocusRequest{false};
 std::atomic<bool>     g_liveAutoMode{true};   // true = Canlı Çeviri, false = Çevir (Kısayol Aç/Kapa)
 std::atomic<bool>     g_livePaused{false};    // Canlı Çeviride kısayol ile tek tuşla Duraklat/Devam (0 Token!)
-std::atomic<bool>     g_quickTrigger{false};  // Kısayol basıldığında tetiklenir
-std::atomic<bool>     g_liveAdvanceHint{false}; // Oyunda A/B basıldığında canlı motoru anında uyandırır
+std::atomic<bool>     g_quickTrigger{false};      // Kısayol basıldığında tetiklenir
+std::atomic<bool>     g_liveAdvanceHint{false};   // Oyunda A basıldığında diyalog geçişini anında uyandırır
+std::atomic<bool>     g_bridgeSceneHint{false};   // Oyunda B/L/R/+/- basıldığında menü kapanışını anında bildirir
+std::atomic<bool>     g_bridgeNeedReset{false};   // B/+/- ile kutular anında temizlendiyse sunucuya FLAG_RESET gönderir
 std::atomic<u64>      g_quickHotkeyMask{HidNpadButton_StickL | HidNpadButton_StickR};
 std::atomic<u64>      g_lastQuickTriggerNs{0};
 std::atomic<int>      g_livePhase{0};         // 0=hazır/canlı, 1=çevriliyor, 2=hata, 3=daktilo bekleniyor
@@ -3437,6 +4410,7 @@ std::atomic<uint64_t> g_liveDataVersion{0};
 Thread g_liveThread{};
 bool   g_liveThreadOpen = false;
 Config g_liveConfig;
+std::atomic<bool> g_liveConfigForce{false}; // uzaktan değişti: dosya tarihine bakmadan yenile
 time_t g_liveConfigMtime = 0;
 off_t  g_liveConfigSize  = 0;
 bool   g_liveUseRegion = false;
@@ -3450,8 +4424,9 @@ std::string              g_liveError;
 void liveSleepMs(u64 ms, bool wakeOnAdvance = false) {
     if (g_liveStop.load(std::memory_order_acquire)) return;
     // Her durumda Core 3 sistem tuşları (Home/Güç/Ses/SS/UltraHand) için en az 1 kez (25ms) CPU'yu bırak!
-    svcSleepThread(25'000'000ULL);
-    for (u64 elapsed = 25; elapsed < ms && !g_liveStop.load(std::memory_order_acquire); elapsed += 25) {
+    const u64 firstMs = std::clamp<u64>(ms, 25, 60);
+    svcSleepThread(firstMs * 1'000'000ULL);
+    for (u64 elapsed = firstMs; elapsed < ms && !g_liveStop.load(std::memory_order_acquire); elapsed += 25) {
         if (tsl::hlp::isSystemSleeping()) {
             tsl::hlp::waitWhileSleeping(150'000'000ULL);
             break;
@@ -3556,10 +4531,53 @@ bool captureLivePrepared(Screenshot& outShot, float& rx, float& ry, float& rw, f
     return true;
 }
 
+// Yakalama başarısızsa belleği açıp yeniden dener; caps:sc oturumunu ScreenshotCapture kendisi tazeler
+static bool captureWithRecovery(LiveCaptureScratch& scratch, int attempts) {
+    for (int i = 0; i < attempts && !g_liveStop.load(std::memory_order_acquire); ++i) {
+        if (i > 0) {
+            if (!scratch.ready()) {
+                tsl::clearGlyphCacheNow.store(true, std::memory_order_release);
+                HttpClient::releaseIdleMemory();
+            }
+            svcSleepThread(120'000'000ULL);
+        }
+        if (!scratch.ready()) (void)scratch.allocate();
+        if (ScreenshotCapture::captureGameOnlyInto(scratch)) return true;
+    }
+    return false;
+}
+
+static void showCaptureError() {
+    {
+        std::lock_guard<std::mutex> lk(g_liveMutex);
+        g_liveError = L(ScreenshotCapture::lastCaptureError(false), ScreenshotCapture::lastCaptureError(true));
+    }
+    g_livePhase.store(2, std::memory_order_release);
+}
+
+// Canlı döngülerde: yakalama 1,2 sn'dir başarısızsa nedenini göster (sessizce "bağlanıyor"da kalma)
+struct CaptureWatch {
+    u64  failSinceNs = 0;
+    bool shown       = false;
+    void failed() {
+        const u64 now = armTicksToNs(armGetSystemTick());
+        if (failSinceNs == 0) failSinceNs = now;
+        else if (now - failSinceNs > 1'200'000'000ULL) { showCaptureError(); shown = true; }
+    }
+    void ok() {
+        failSinceNs = 0;
+        if (shown && g_livePhase.load(std::memory_order_acquire) == 2) g_livePhase.store(0, std::memory_order_release);
+        shown = false;
+    }
+};
+
+static unsigned g_lastSettleMs = 0; // yazı görüldükten OCR'a gönderilene kadar geçen süre (debug.log için)
+
 static void refreshLiveConfigIfDiskChanged() {
     struct stat st{};
     if (stat("sdmc:/config/translate/config.ini", &st) != 0) return;
-    if (st.st_mtime == g_liveConfigMtime && st.st_size == g_liveConfigSize) return;
+    if (!g_liveConfigForce.exchange(false, std::memory_order_acq_rel) &&
+        st.st_mtime == g_liveConfigMtime && st.st_size == g_liveConfigSize) return;
     g_liveConfigMtime = st.st_mtime;
     g_liveConfigSize  = st.st_size;
     Config fresh = ConfigManager::load();
@@ -3571,6 +4589,10 @@ static void refreshLiveConfigIfDiskChanged() {
     g_liveConfig.googleTransApiKey = fresh.googleTransApiKey;
     g_liveConfig.dstLang           = fresh.dstLang;
     g_liveConfig.uiLang            = fresh.uiLang;
+    g_liveConfig.bridgeEnabled      = fresh.bridgeEnabled;
+    g_liveConfig.bridgeInstantSub   = fresh.bridgeInstantSub;
+    g_liveConfig.bridgeUrl          = fresh.bridgeUrl;
+    g_liveConfig.translationCacheEnabled = fresh.translationCacheEnabled;
     UsageTracker::syncApiKeys(fresh.ocrApiKey, fresh.visionApiKey,
                               fresh.googleTransApiKey, fresh.deeplApiKey);
     DebugLog::log("CFG", "config.ini diskten canli yenilendi");
@@ -3579,8 +4601,11 @@ static void refreshLiveConfigIfDiskChanged() {
 // Ortak OCR + Önbellekli Çeviri adımı
 LiveOcrOutcome executeInGameOcrAndTranslate(Screenshot shot, float rx, float ry, float rw, float rh,
                                             std::string& lastOcrKey, int& consecutiveErrors,
-                                            bool skipSameText, bool hideOnSameText = false) {
+                                            bool skipSameText, bool hideOnSameText = false,
+                                            const std::function<bool()>& grewMeanwhile = {}) {
     refreshLiveConfigIfDiskChanged();
+    // Ayar bu sırada köprüye çevrildiyse bulut kotası harcama; runInGameWorker doğru motora geçer
+    if (g_liveConfig.bridgeEnabled) return LiveOcrOutcome::Error;
     g_livePhase.store(1, std::memory_order_release);
     const size_t jpegKB = shot.jpegData.size() / 1024u;
     const int    shotW  = shot.width;
@@ -3591,7 +4616,7 @@ LiveOcrOutcome executeInGameOcrAndTranslate(Screenshot shot, float rx, float ry,
     if (g_liveConfig.ocrApi == OcrApi::GoogleVision) {
         if (g_liveConfig.visionApiKey.empty()) {
             ocr.errorMsgTR = "Google Vision API key eksik";
-            ocr.errorMsgEN = "Google Vision API key missing";
+            ocr.errorMsgEN = "Google Vision: API key missing";
         } else {
             ocr = Ocr::runGoogleVision(std::move(shot.jpegData), g_liveConfig.visionApiKey, shot.width, shot.height);
         }
@@ -3617,7 +4642,7 @@ LiveOcrOutcome executeInGameOcrAndTranslate(Screenshot shot, float rx, float ry,
                       ocrMs, jpegKB, shotW, shotH, ocr.errorMsgTR.c_str());
         {
             std::lock_guard<std::mutex> lk(g_liveMutex);
-            g_liveError = (g_liveConfig.uiLang == "EN") ? ocr.errorMsgEN : ocr.errorMsgTR;
+            g_liveError = L(ocr.errorMsgTR, ocr.errorMsgEN);
         }
         g_livePhase.store(2, std::memory_order_release);
         consecutiveErrors++;
@@ -3662,7 +4687,27 @@ LiveOcrOutcome executeInGameOcrAndTranslate(Screenshot shot, float rx, float ry,
     // Çeviri HTTP çağrısından önce OCR geçici metinlerini HEMEN serbest bırak!
     ocr = {};
 
-    TranslateResult tr = translateLinesCached(linesToTranslate, g_liveConfig);
+    if (grewMeanwhile && grewMeanwhile()) {
+        DebugLog::log("OCR", "Yazi OCR surerken uzadi -> yarim cumle cevrilmedi (%ums)", ocrMs);
+        return LiveOcrOutcome::StillTyping;
+    }
+
+    // Geçici çeviri hatasında yalnızca ÇEVİRİYİ yeniden dene; OCR sonucu elimizde, kotasını tekrar harcama
+    TranslateResult tr;
+    const int maxTrAttempts = g_liveAutoMode.load(std::memory_order_acquire) ? 3 : 2;
+    for (int attempt = 1; ; ++attempt) {
+        tr = translateLinesCached(linesToTranslate, g_liveConfig);
+        if (tr.success || !tr.transient || attempt >= maxTrAttempts ||
+            g_liveStop.load(std::memory_order_acquire) || g_liveAdvanceHint.load(std::memory_order_acquire)) break;
+        DebugLog::log("ERR", "Ceviri denemesi %d basarisiz, tekrar denenecek: %s", attempt, tr.errorMsgTR.c_str());
+        {
+            std::lock_guard<std::mutex> lk(g_liveMutex);
+            g_liveError = L(tr.errorMsgTR, tr.errorMsgEN);
+        }
+        g_livePhase.store(2, std::memory_order_release);
+        liveSleepMs(static_cast<u64>(attempt) * 1500, true);
+        g_livePhase.store(1, std::memory_order_release);
+    }
     linesToTranslate.clear();
     linesToTranslate.shrink_to_fit();
     const unsigned trMs = static_cast<unsigned>((armTicksToNs(armGetSystemTick()) - t1Ns) / 1'000'000ULL);
@@ -3687,18 +4732,19 @@ LiveOcrOutcome executeInGameOcrAndTranslate(Screenshot shot, float rx, float ry,
             g_liveError.clear();
             g_liveDataVersion.fetch_add(1, std::memory_order_acq_rel);
         }
-        DebugLog::log("OK", "Ceviri tamam (%zu satir, OCR:%ums TR:%ums, %zuKB %dx%d)",
-                      lineCnt, ocrMs, trMs, jpegKB, shotW, shotH);
+        DebugLog::log("OK", "Ceviri tamam (%zu satir, bekleme:%ums OCR:%ums TR:%ums, %zuKB %dx%d)",
+                      lineCnt, g_lastSettleMs, ocrMs, trMs, jpegKB, shotW, shotH);
         lastOcrKey = std::move(normText);
         consecutiveErrors = 0;
         g_livePhase.store(0, std::memory_order_release);
+        flushTranslationCache(g_liveAutoMode.load(std::memory_order_acquire) ? 6 : 1);
         return LiveOcrOutcome::NewTranslation;
     } else {
         DebugLog::log("ERR", "Ceviri hatasi (OCR:%ums TR:%ums): %s",
                       ocrMs, trMs, tr.errorMsgTR.c_str());
         {
             std::lock_guard<std::mutex> lk(g_liveMutex);
-            g_liveError = (g_liveConfig.uiLang == "EN") ? tr.errorMsgEN : tr.errorMsgTR;
+            g_liveError = L(tr.errorMsgTR, tr.errorMsgEN);
         }
         g_livePhase.store(2, std::memory_order_release);
         consecutiveErrors++;
@@ -3706,10 +4752,330 @@ LiveOcrOutcome executeInGameOcrAndTranslate(Screenshot shot, float rx, float ry,
     }
 }
 
-void runInGameWorker(void*) {
-    HttpClient::setCancelFlag(&g_liveStop);
-    liveSleepMs(120);
+// ═══════════════════════════════════════════════════════════════════════════
+// AYRILMIŞ ANLIK KÖPRÜ MOTORU (PC / TELEFON — SIFIR SWITCH ANALİZİ, ANLIK AKIŞ!)
+// Klasik bulut API'li TranslateNX'in SWT/TemporalMask/bekleme/kırpma döngüsünü
+// HİÇ çalıştırmaz. Switch sadece donanımsal ham RGB kareyi LAN'dan yollar ve çizer!
+// ═══════════════════════════════════════════════════════════════════════════
+static void applyBridgeBoxes(BridgeClient::BridgeTranslateResult& br,
+                             float rx, float ry, float rw, float rh) {
+    const bool hasCrop = g_liveUseRegion || (rx > 0.001f || ry > 0.001f || rw < 0.999f || rh < 0.999f);
+    if (hasCrop) {
+        for (auto& w : br.words) {
+            w.x = rx + w.x * rw;
+            w.y = ry + w.y * rh;
+            w.w = w.w * rw;
+            w.h = w.h * rh;
+        }
+    }
+    std::lock_guard<std::mutex> lk(g_liveMutex);
+    g_liveWords      = std::move(br.words);
+    g_liveTranslated = std::move(br.translatedLines);
+    g_liveError.clear();
+    g_liveDataVersion.fetch_add(1, std::memory_order_acq_rel);
+}
 
+static void ensureBridgeUrlReady() {
+    if (g_liveConfig.bridgeUrl.empty() && !g_liveStop.load(std::memory_order_acquire)) {
+        BridgeClient::BridgeInfo discovered;
+        if (BridgeClient::discover(discovered, 1200) && !discovered.url.empty()) {
+            g_liveConfig.bridgeUrl = discovered.url;
+            g_config.bridgeUrl     = discovered.url;
+            ConfigManager::save(g_config);
+        }
+    }
+}
+
+static void bridgeSleepInterruptibleMs(u64 ms) {
+    for (u64 e = 0; e < ms; e += 5) {
+        if (g_liveStop.load(std::memory_order_acquire) ||
+            g_quickTrigger.load(std::memory_order_acquire) ||
+            g_liveAdvanceHint.load(std::memory_order_acquire) ||
+            g_bridgeSceneHint.load(std::memory_order_acquire)) {
+            return;
+        }
+        svcSleepThread(5'000'000ULL);
+    }
+}
+
+// 0-copy donanım NVJPG + protokol ROI ile TCP V2 gönderimi (Switch CPU'da libjpeg kırpma = 0 ms!)
+struct BridgeLink {
+    BridgeClient::PersistentTcpStream tcp;
+    u64  tcpRetryAtNs = 0;   // TCP V2 kurulamadıysa bu ana kadar HTTP kullan (kalıcı vazgeçme yok)
+    bool lastWasHttp  = false;
+    bool needFull     = true; // ekranımız ile sunucunun durumu ayrışmış olabilir: tam durum iste
+};
+
+static BridgeClient::BridgeTranslateResult sendFrameToBridge(BridgeLink& link,
+                                                             LiveCaptureScratch& scratch,
+                                                             bool useCrop,
+                                                             float& rx, float& ry, float& rw, float& rh,
+                                                             const char* modeStr,
+                                                             uint8_t hintFlags) {
+    constexpr u64 TcpRetryNs = 15'000'000'000ULL;
+    const bool isStream = (modeStr && std::strcmp(modeStr, "stream") == 0);
+    const uint8_t httpFlags = hintFlags | (g_liveConfig.bridgeInstantSub ? BridgeClient::FLAG_INSTANT_SUB : 0);
+
+    BridgeClient::BridgeTranslateResult br;
+    auto finish = [&]() {
+        // Yanıt geldiyse sunucu ile eşitiz; gelmediyse sonraki kare tam durum istesin
+        link.needFull = br.linkLost || br.unreachable;
+        return std::move(br);
+    };
+    auto tryTcp = [&]() {
+        if (!scratch.rawJpeg || scratch.rawJpegLen == 0 ||
+            armTicksToNs(armGetSystemTick()) < link.tcpRetryAtNs) return false;
+        const uint8_t flags = httpFlags | (isStream ? BridgeClient::FLAG_STREAM : 0) |
+                              ((link.needFull || link.lastWasHttp) ? BridgeClient::FLAG_RESET : 0);
+        if (link.tcp.sendFrame(g_liveConfig.bridgeUrl, scratch.rawJpeg, scratch.rawJpegLen,
+                               g_liveConfig.dstLang, flags, br, useCrop, rx, ry, rw, rh)) {
+            link.lastWasHttp = false;
+            if (link.tcp.consecutiveTimeouts() >= 2) {
+                // Bağlantı kuruluyor ama veri gelmiyor (güvenlik duvarı / ağ): bir süre HTTP yolunu kullan
+                link.tcp.clearTimeouts();
+                link.tcpRetryAtNs = armTicksToNs(armGetSystemTick()) + TcpRetryNs;
+                DebugLog::log("BRG", "TCP V2 yanit vermiyor -> 15 sn HTTP kullanilacak");
+            }
+            return true;
+        }
+        return false;
+    };
+    if (tryTcp()) return finish();
+
+    // TCP V2 bağlantı kuramazsa HTTP :8765 yedeğine düş (eski sunucularla uyumlu)
+    Screenshot shot;
+    if (!ScreenshotCapture::extractShotFromScratch(scratch, useCrop, rx, ry, rw, rh, false, shot)) {
+        br = {};
+        br.linkLost   = true;
+        br.errorMsgTR = "Ekran görüntüsü hazırlanamadı";
+        br.errorMsgEN = "Could not prepare screenshot";
+        return finish();
+    }
+    auto sendHttp = [&]() {
+        br = BridgeClient::translateImage(g_liveConfig.bridgeUrl, shot.jpegData.data(), shot.jpegData.size(),
+                                          g_liveConfig.dstLang, modeStr,
+                                          link.needFull || !link.lastWasHttp, httpFlags);
+        link.lastWasHttp = true;
+    };
+    sendHttp();
+
+    if (br.unreachable && !g_liveStop.load(std::memory_order_acquire)) {
+        BridgeClient::BridgeInfo rediscovered;
+        if (BridgeClient::discover(rediscovered, 1000) && !rediscovered.url.empty() &&
+            rediscovered.url != g_liveConfig.bridgeUrl) {
+            DebugLog::log("BRG", "Kopru yeni adreste bulundu: %s", rediscovered.url.c_str());
+            g_liveConfig.bridgeUrl = rediscovered.url;
+            g_config.bridgeUrl     = rediscovered.url;
+            ConfigManager::save(g_config);
+            link.tcp.closeConn();
+            link.tcpRetryAtNs = 0;
+            link.needFull     = true;
+            if (!tryTcp()) sendHttp();
+        }
+    } else if (!br.linkLost) {
+        // HTTP çalışıyor ama TCP kurulamadı: her karede 1.5 sn bağlantı denemesi yapma, 15 sn sonra yine dene
+        link.tcpRetryAtNs = armTicksToNs(armGetSystemTick()) + TcpRetryNs;
+    }
+    return finish();
+}
+
+// 1) Anlık Köprü Akışı: Kalıcı Ham TCP V2 + 60Hz pasif tuş farkındalığı
+static void runBridgeStreamWorker() {
+    LiveCaptureScratch scratch;
+    scratch.allocate();
+    BridgeLink link;
+    g_livePaused.store(false, std::memory_order_release);
+    g_liveAdvanceHint.store(false, std::memory_order_release);
+    g_bridgeSceneHint.store(false, std::memory_order_release);
+    g_bridgeNeedReset.store(false, std::memory_order_release);
+    g_livePhase.store(1, std::memory_order_release); // Sadece ilk bağlantı karesi için
+    ensureBridgeUrlReady();
+
+    int errStreak = 0;
+    CaptureWatch capWatch;
+
+    while (!g_liveStop.load(std::memory_order_acquire)) {
+        if (tsl::hlp::waitWhileSleeping(150'000'000ULL)) continue;
+
+        if (g_quickTrigger.exchange(false, std::memory_order_acq_rel)) {
+            bool nextPause = !g_livePaused.load(std::memory_order_acquire);
+            g_livePaused.store(nextPause, std::memory_order_release);
+            if (nextPause) {
+                clearLiveBoxes();
+                g_livePhase.store(0, std::memory_order_release);
+            } else {
+                link.needFull = true;
+            }
+        }
+        if (g_livePaused.load(std::memory_order_acquire)) {
+            svcSleepThread(35'000'000ULL);
+            continue;
+        }
+
+        refreshLiveConfigIfDiskChanged();
+        if (!g_liveConfig.bridgeEnabled) break;
+
+        uint8_t hintFlags = 0;
+        if (g_liveAdvanceHint.exchange(false, std::memory_order_acq_rel)) hintFlags |= BridgeClient::FLAG_ADVANCE;
+        if (g_bridgeSceneHint.exchange(false, std::memory_order_acq_rel)) {
+            hintFlags |= BridgeClient::FLAG_SCENE_HINT;
+            // Menü/diyalog kapanma animasyonunun 1-2 kare oturmasını bekle (eski kareyi yanlışlıkla geri çekmesin!)
+            svcSleepThread(55'000'000ULL);
+            if (g_liveStop.load(std::memory_order_acquire)) break;
+        }
+
+        if (!captureWithRecovery(scratch, 1)) {
+            if (!scratch.ready()) {
+                tsl::clearGlyphCacheNow.store(true, std::memory_order_release);
+                HttpClient::releaseIdleMemory();
+            }
+            capWatch.failed();
+            svcSleepThread(100'000'000ULL);
+            continue;
+        }
+        capWatch.ok();
+
+        bool useCrop = g_liveUseRegion;
+        float rx = g_liveUseRegion ? g_liveRx : 0.0f;
+        float ry = g_liveUseRegion ? g_liveRy : 0.0f;
+        float rw = g_liveUseRegion ? g_liveRw : 1.0f;
+        float rh = g_liveUseRegion ? g_liveRh : 1.0f;
+
+        if (g_bridgeNeedReset.exchange(false, std::memory_order_acq_rel)) link.needFull = true;
+        const bool askedFull = link.needFull;
+        const u64 t0Ns = armTicksToNs(armGetSystemTick());
+        BridgeClient::BridgeTranslateResult br = sendFrameToBridge(
+            link, scratch, useCrop, rx, ry, rw, rh, "stream", hintFlags);
+        if (g_liveStop.load(std::memory_order_acquire)) break;
+        // Bu kare yoldayken B/+/- ile kutular kapatıldı: eski ekranın çevirisini geri getirme
+        if (br.success && g_bridgeNeedReset.load(std::memory_order_acquire)) continue;
+
+        if (!br.success) {
+            if (br.noText) {
+                g_bridgeConnState.store(1, std::memory_order_release);
+                errStreak = 0;
+                if (hasLiveBoxes()) clearLiveBoxes();
+                g_livePhase.store(0, std::memory_order_release);
+                bridgeSleepInterruptibleMs(40);
+                continue;
+            }
+            if (br.unreachable) recordBridgeOffline();
+            errStreak++;
+            {
+                std::lock_guard<std::mutex> lk(g_liveMutex);
+                g_liveError = L(br.errorMsgTR, br.errorMsgEN);
+            }
+            g_livePhase.store(2, std::memory_order_release);
+            DebugLog::log("BRG", "Akis hatasi (%d): %s", errStreak, br.errorMsgTR.c_str());
+            bridgeSleepInterruptibleMs(errStreak >= 3 ? 1800 : 900);
+            continue;
+        }
+
+        errStreak = 0;
+        g_livePhase.store(0, std::memory_order_release);
+
+        if (br.sameText) {
+            // Tam durum istedik ve "aynı" geldi (eski sunucu): sunucuda kutu yok demektir, hayalet kutu bırakma
+            if (askedFull && hasLiveBoxes()) clearLiveBoxes();
+            // 16ms (60Hz 1 kare!) hızlı yoklama: yeni altyazı/kapanma anında yakalanır!
+            bridgeSleepInterruptibleMs(16);
+            continue;
+        }
+
+        const unsigned totalMs = static_cast<unsigned>((armTicksToNs(armGetSystemTick()) - t0Ns) / 1'000'000ULL);
+        const size_t cnt = br.words.size();
+        applyBridgeBoxes(br, rx, ry, rw, rh);
+        recordBridgeLatency(br.ocrMs, br.trMs, totalMs);
+        DebugLog::log("BRG", "TCP/V2 0-copy (%zu kutu, OCR:%ums TR:%ums Top:%ums)", cnt, br.ocrMs, br.trMs, totalMs);
+        bridgeSleepInterruptibleMs(16);
+    }
+
+    link.tcp.closeConn();
+    scratch.release();
+}
+
+// 2) Tuşla Köprü Çeviri (Menü / Envanter): Her zaman Tam Ekran ham RGB -> B/+/- basınca 0ms anında temizler!
+static void runBridgeHotkeyWorker() {
+    LiveCaptureScratch scratch;
+    scratch.allocate();
+    BridgeLink link;
+    ensureBridgeUrlReady();
+    std::string lastKey;
+
+    while (!g_liveStop.load(std::memory_order_acquire)) {
+        if (tsl::hlp::waitWhileSleeping(150'000'000ULL)) continue;
+        if (!g_quickTrigger.exchange(false, std::memory_order_acq_rel)) {
+            svcSleepThread(20'000'000ULL);
+            continue;
+        }
+        if (g_liveStop.load(std::memory_order_acquire)) break;
+
+        refreshLiveConfigIfDiskChanged();
+        if (!g_liveConfig.bridgeEnabled) {
+            g_quickTrigger.store(true, std::memory_order_release); // basış kaybolmasın, bulut motoru çevirsin
+            break;
+        }
+        const bool hadBoxes = hasLiveBoxes();
+        g_livePhase.store(1, std::memory_order_release);
+
+        if (!captureWithRecovery(scratch, 5)) {
+            showCaptureError();
+            liveSleepMs(2200, false);
+            if (g_livePhase.load(std::memory_order_acquire) == 2) g_livePhase.store(0, std::memory_order_release);
+            continue;
+        }
+
+        float rx = g_liveUseRegion ? g_liveRx : 0.0f;
+        float ry = g_liveUseRegion ? g_liveRy : 0.0f;
+        float rw = g_liveUseRegion ? g_liveRw : 1.0f;
+        float rh = g_liveUseRegion ? g_liveRh : 1.0f;
+
+        BridgeClient::BridgeTranslateResult br = sendFrameToBridge(
+            link, scratch, g_liveUseRegion, rx, ry, rw, rh, "normal", 0);
+        g_quickTrigger.store(false, std::memory_order_release);
+        if (g_liveStop.load(std::memory_order_acquire)) break;
+
+        if (!br.success) {
+            if (br.noText) {
+                clearLiveBoxes();
+                lastKey.clear();
+                {
+                    std::lock_guard<std::mutex> lk(g_liveMutex);
+                    g_liveError = L("Ekranda metin bulunamadı", "No text found on screen");
+                }
+                g_livePhase.store(2, std::memory_order_release);
+                liveSleepMs(1400, false);
+                if (g_livePhase.load(std::memory_order_acquire) == 2) g_livePhase.store(0, std::memory_order_release);
+            } else {
+                {
+                    std::lock_guard<std::mutex> lk(g_liveMutex);
+                    g_liveError = L(br.errorMsgTR, br.errorMsgEN);
+                }
+                g_livePhase.store(2, std::memory_order_release);
+                liveSleepMs(2200, false);
+                if (g_livePhase.load(std::memory_order_acquire) == 2) g_livePhase.store(0, std::memory_order_release);
+            }
+            continue;
+        }
+
+        std::string norm = normalizeTextCompact(br.fullSourceText);
+        if (hadBoxes && !norm.empty() && !lastKey.empty() && areTextsEffectivelySame(norm, lastKey)) {
+            clearLiveBoxes();
+            lastKey.clear();
+            g_livePhase.store(0, std::memory_order_release);
+            continue;
+        }
+
+        applyBridgeBoxes(br, rx, ry, rw, rh);
+        lastKey = std::move(norm);
+        g_livePhase.store(0, std::memory_order_release);
+    }
+
+    link.tcp.closeConn();
+    scratch.release();
+}
+
+static void runCloudWorker() {
     // İlk çeviride DNS ve (Normal modda boştayken) TLS beklemesi olmaması için sunucuları önceden ısıt! (0 kota)
     if (!g_liveStop.load(std::memory_order_acquire)) {
         const std::string ocrHost = (g_liveConfig.ocrApi == OcrApi::GoogleVision)
@@ -3720,13 +5086,9 @@ void runInGameWorker(void*) {
                 ? "translation.googleapis.com" : "api.mymemory.translated.net");
         HttpClient::preResolveHost(ocrHost);
         HttpClient::preResolveHost(trHost);
-        if (!g_liveAutoMode.load(std::memory_order_acquire)) {
-            if (!g_liveStop.load(std::memory_order_acquire) && !g_quickTrigger.load(std::memory_order_acquire)) {
-                HttpClient::preWarmHost(ocrHost);
-            }
-            if (!g_liveStop.load(std::memory_order_acquire) && !g_quickTrigger.load(std::memory_order_acquire)) {
-                HttpClient::preWarmHost(trHost);
-            }
+        for (const auto& host : {ocrHost, trHost}) {
+            if (g_liveStop.load(std::memory_order_acquire) || g_quickTrigger.load(std::memory_order_acquire)) break;
+            HttpClient::preWarmHost(host);
         }
     }
 
@@ -3756,8 +5118,7 @@ void runInGameWorker(void*) {
             // - Eğer ekrandaki yazı değişmişse -> kapatmakla uğraştırma, TEK TUŞLA direkt yeni ekranı çevir!
             bool capturedIntoScratch = false;
             bool sigOk = false;
-            if ((normScratch.ready() || normScratch.allocate()) &&
-                ScreenshotCapture::captureGameOnlyInto(normScratch)) {
+            if (captureWithRecovery(normScratch, 5)) {
                 capturedIntoScratch = true;
                 if (currNormSig) {
                     sigOk = ScreenshotCapture::computeRegionSignatureFromRaw(
@@ -3810,6 +5171,7 @@ void runInGameWorker(void*) {
             float rw = g_liveUseRegion ? g_liveRw : 1.0f;
             float rh = g_liveUseRegion ? g_liveRh : 1.0f;
             bool useCrop = g_liveUseRegion;
+            // Küçük dosya için yalnızca yazı bulunan alanı kırp
             if (!useCrop && sigOk && currNormSig) {
                 float arx = 0, ary = 0, arw = 1, arh = 1;
                 if (ScreenshotCapture::computeActiveStrokeBounds(*currNormSig, arx, ary, arw, arh)) {
@@ -3833,11 +5195,7 @@ void runInGameWorker(void*) {
                 HttpClient::releaseIdleMemory();
                 tsl::clearGlyphCacheNow.store(true, std::memory_order_release);
                 if (!captureLivePrepared(shot, rx, ry, rw, rh)) {
-                    {
-                        std::lock_guard<std::mutex> lk(g_liveMutex);
-                        g_liveError = L("Ekran yakalanamadı (RAM/Oyun)", "Screen capture failed");
-                    }
-                    g_livePhase.store(2, std::memory_order_release);
+                    showCaptureError();
                     liveSleepMs(2200);
                     if (g_livePhase.load(std::memory_order_acquire) == 2) {
                         g_livePhase.store(0, std::memory_order_release);
@@ -3848,6 +5206,10 @@ void runInGameWorker(void*) {
 
             LiveOcrOutcome out = executeInGameOcrAndTranslate(
                 std::move(shot), rx, ry, rw, rh, lastOcrKey, consecutiveErrors, false, wasShowingBoxes);
+            if (g_liveConfig.bridgeEnabled) {
+                g_quickTrigger.store(true, std::memory_order_release);
+                break;
+            }
             // Çeviri sürerken biriken olası çift-basım tetiklerini temizle
             g_quickTrigger.store(false, std::memory_order_release);
             if (out == LiveOcrOutcome::NewTranslation && sigOk && lastNormSig && currNormSig) {
@@ -3857,9 +5219,7 @@ void runInGameWorker(void*) {
             } else if (out == LiveOcrOutcome::NoText && !g_liveStop.load(std::memory_order_acquire)) {
                 {
                     std::lock_guard<std::mutex> lk(g_liveMutex);
-                    g_liveError = (g_liveConfig.uiLang == "EN")
-                        ? "No text found on screen"
-                        : "Ekranda metin bulunamadı";
+                    g_liveError = L("Ekranda metin bulunamadı", "No text found on screen");
                 }
                 g_livePhase.store(2, std::memory_order_release);
                 liveSleepMs(1800);
@@ -3899,18 +5259,27 @@ void runInGameWorker(void*) {
             LiveState state = LiveState::Idle;
 
             bool firstFrame          = true;
-            bool sawTextGrowing      = false;
             int  stableCount         = 0;
-            int  settleTicks         = 0;
+            u64  settleStartNs       = 0;   // bekleme ADIMLA değil SÜREYLE sınırlıdır (konsolda bir adım 150-250 ms sürebilir)
+            int  peakCells           = 0;   // bekleme sırasında görülen en çok harf hücresi
+            int  growTicks           = 0;   // yazının gerçekten uzadığı adım sayısı (daktilo efekti kanıtı)
+            u64  lastGrowNs          = 0;   // yazının son uzadığı an
+            int  partialRetries      = 0;   // aynı cümlede yarım kalan OCR sayısı
+            TypingPace pace;
+            std::string prevText;               // son çevrilen metin (kutular kapansa da durur)
+            CaptureWatch capWatch;
             int  missingRoiTicks     = 0;
             int  prevMaskActive      = 0;
-            int  consecutiveNoText   = 0;
+            int  consecutiveWaste   = 0;
             bool settleHasRoi        = false;
             float settleRx0 = 0.0f, settleRy0 = 0.0f, settleRx1 = 1.0f, settleRy1 = 1.0f;
             u64  lastOcrNs           = 0;
             u64  lastAdvanceNs       = 0;
             u64  lastBgMoveNs        = 0;
-            u64  wasteBackoffUntilNs = 0; // Boşa giden (NoText/SameText) OCR sonrası artan (4sn -> 8sn) kota kalkanı!
+            // Yeni yazı sanılıp kaldırılan kutular: yazının aslında değişmediği anlaşılırsa geri konur
+            std::vector<OcrWord>     putAsideWords;
+            std::vector<std::string> putAsideLines;
+            u64  wasteBackoffUntilNs = 0; // Boşa giden (NoText/SameText) OCR sonrası artan kota kalkanı
 
             g_liveAdvanceHint.store(false, std::memory_order_release);
 
@@ -3954,22 +5323,22 @@ void runInGameWorker(void*) {
                     lastAdvanceNs = loopNowNs;
                     // Kullanıcı A/B'ye bastı (diyalog açtı/geçti) -> eski boşa-OCR kalkanını anında kaldır!
                     wasteBackoffUntilNs = 0;
-                    consecutiveNoText   = 0;
+                    consecutiveWaste   = 0;
                 }
                 const bool recentAdvance = (lastAdvanceNs != 0 && (loopNowNs - lastAdvanceNs) < 1'200'000'000ULL);
 
                 // Sabit scratch tamponuna doğrudan oyun karesini çek (0 malloc / 0 realloc / 0 free!)
-                if (!scratch.ready() && !scratch.allocate()) {
-                    tsl::clearGlyphCacheNow.store(true, std::memory_order_release);
-                    HttpClient::releaseIdleMemory();
-                    liveSleepMs(LiveIdleStepMs, true);
-                    continue;
-                }
-                if (!ScreenshotCapture::captureGameOnlyInto(scratch)) {
+                if (!captureWithRecovery(scratch, 1)) {
                     if (g_liveStop.load(std::memory_order_acquire)) break;
-                    liveSleepMs(LiveIdleStepMs, true);
+                    if (!scratch.ready()) {
+                        tsl::clearGlyphCacheNow.store(true, std::memory_order_release);
+                        HttpClient::releaseIdleMemory();
+                    }
+                    capWatch.failed();
+                    liveSleepMs(120, true);
                     continue;
                 }
+                capWatch.ok();
 
                 const bool sigOk = ScreenshotCapture::computeRegionSignatureFromRaw(
                     scratch.rawJpeg, scratch.rawJpegLen,
@@ -3984,13 +5353,13 @@ void runInGameWorker(void*) {
                     if (stepBgMoving) lastBgMoveNs = loopNowNs;
 
                     // Sıkı Hareket Kilidi:
-                    // - Sahne hareket ederken (yürüme/savaş) veya yeni durmuşken (<900ms, A/B yoksa) 4 ardışık sabit kare (~460ms) iste ->
+                    // - Sahne hareket ederken (yürüme/savaş) veya yeni durmuşken (<500ms, A/B yoksa) 3 ardışık sabit kare iste ->
                     //   her adımda/dönüşte yanlış tetiklemeyi keser, yalnızca gerçek sabit savaş altyazısını geçirir!
                     // - Sakin sahnede (RPG/VN/Menü) veya A/B sonrası 2 kare (~150-230ms) ile anında tepki verir!
                     const bool recentlyStopped = !stepBgMoving && !recentAdvance &&
                                                  (lastBgMoveNs != 0) &&
-                                                 ((loopNowNs - lastBgMoveNs) < 900'000'000ULL);
-                    const int reqMaskAge = (state == LiveState::Idle && (stepBgMoving || recentlyStopped)) ? 4 : 2;
+                                                 ((loopNowNs - lastBgMoveNs) < 500'000'000ULL);
+                    const int reqMaskAge = (state == LiveState::Idle && (stepBgMoving || recentlyStopped)) ? 3 : 2;
                     ScreenshotCapture::updateTemporalMask(*currSig, *prevSig, reqMaskAge, minRunLen, *currMask);
 
                     // 1) Ekranda hiç keskin çizgi kalmadıysa kutuları anında temizle (0 API!)
@@ -4003,9 +5372,7 @@ void runInGameWorker(void*) {
                         lastOcrMask->valid = false;
                         *prevSig           = *currSig;
                         state              = LiveState::Idle;
-                        sawTextGrowing     = false;
                         stableCount        = 0;
-                        settleTicks        = 0;
                         missingRoiTicks    = 0;
                         firstFrame         = false;
                         g_livePhase.store(0, std::memory_order_release);
@@ -4050,8 +5417,8 @@ void runInGameWorker(void*) {
                         missingRoiTicks = 0;
                     }
 
-                    const u64 idleStepMs   = recentAdvance ? 65 : LiveIdleStepMs;
-                    const u64 settleStepMs = recentAdvance ? 55 : LiveSettleStepMs;
+                    const u64 idleStepMs   = recentAdvance ? 30 : LiveIdleStepMs;
+                    const u64 settleStepMs = recentAdvance ? 25 : LiveSettleStepMs;
 
                     // Hem Idle hem Settling'de ortak Harf-Darbesi + Onaylı Konuşma Kutusu ROI doğrulayıcı:
                     // - Hareket hâlinde/hemen sonrasında gevşek eşiklerle ASLA tetiklemez;
@@ -4129,7 +5496,7 @@ void runInGameWorker(void*) {
                         bool hasRoi = false;
                         bool textChanged = evaluateMaskedChange(ocrDiff, roiMaskDiff, hasRoi);
 
-                        // Boşa giden OCR (NoText / SameText) sonrası 4 sn kota kalkanı aktifse:
+                        // Boşa giden OCR (NoText / SameText) sonrası kota kalkanı aktifse:
                         // Yalnızca belirgin yeni sabit metin (≥%40 veya konuşma kutusu ROI ≥%30) gelirse veya A/B basılırsa delinsin!
                         if (textChanged && loopNowNs < wasteBackoffUntilNs) {
                             const bool massiveNewBox = (lastOcrSig->valid && lastOcrMask->valid &&
@@ -4163,7 +5530,14 @@ void runInGameWorker(void*) {
                         // Gerçek yeni sabit yazı algılandı! Büyük değişimde veya konuşma kutusu içi değişimde eski kutuyu anında temizle (0ms)
                         const bool clearOldNow = recentAdvance || ocrDiff.strokeDiffRatio >= 0.30f ||
                                                  (hasRoi && roiMaskDiff.strokeDiffRatio >= 0.22f);
+                        putAsideWords.clear();
+                        putAsideLines.clear();
                         if (boxesUp && clearOldNow) {
+                            {
+                                std::lock_guard<std::mutex> lk(g_liveMutex);
+                                putAsideWords = g_liveWords;
+                                putAsideLines = g_liveTranslated;
+                            }
                             clearLiveBoxes();
                         }
 
@@ -4171,29 +5545,29 @@ void runInGameWorker(void*) {
                         *prevSig       = *currSig;
                         prevMaskActive = currMask->activeCells;
                         state          = LiveState::Settling;
-                        sawTextGrowing = false;
                         stableCount    = 0;
-                        settleTicks    = 0;
+                        settleStartNs  = loopNowNs;
+                        peakCells      = currSig->activeStrokeCells;
+                        growTicks      = 0;
+                        lastGrowNs     = loopNowNs;
+                        partialRetries = 0;
                         g_livePhase.store(3, std::memory_order_release);
                         liveSleepMs(settleStepMs, false);
                         continue;
                     } else {
                         // ─── STATE: SETTLING (AKSİYONDA SABİT ALTYAZIYI YAKALAR, DAKTİLO BİTENE KADAR BEKLER!) ───
-                        const int prevActiveCells = prevSig->activeStrokeCells;
                         *prevSig = *currSig;
-                        settleTicks++;
+                        const u64 settledMs = (loopNowNs - settleStartNs) / 1'000'000ULL;
 
                         if (currMask->activeCells < minPresence) {
                             // Sabit maske kaybolduysa: sakin sahnede daktilo geçişine kısa tolerans ver, aksiyonda hemen iptal et!
-                            if (!stepBgMoving && currSig->activeStrokeCells >= minPresence && settleTicks < 4) {
+                            if (!stepBgMoving && currSig->activeStrokeCells >= minPresence && settledMs < 400) {
                                 prevMaskActive = currMask->activeCells;
                                 liveSleepMs(settleStepMs, false);
                                 continue;
                             }
                             state = LiveState::Idle;
-                            sawTextGrowing = false;
                             stableCount = 0;
-                            settleTicks = 0;
                             g_livePhase.store(0, std::memory_order_release);
                             liveSleepMs(idleStepMs, true);
                             continue;
@@ -4201,30 +5575,39 @@ void runInGameWorker(void*) {
 
                         if (stepBgMoving) {
                             // Savaş/koşma sırasında 3D arka plan hareket etse bile SABİT MASKELİ ALTYAZI durduysa çevir!
-                            const bool maskGrowing = (std::abs(currMask->activeCells - prevMaskActive) > 4);
-                            prevMaskActive = currMask->activeCells;
-                            if (maskGrowing && settleTicks < 10) {
-                                sawTextGrowing = true;
+                            const bool maskGrowing = (currMask->activeCells > prevMaskActive + 4);
+                            prevMaskActive = std::max(prevMaskActive, currMask->activeCells);
+                            if (maskGrowing) growTicks++;
+                            if (maskGrowing && settledMs < (growTicks >= 3 ? LiveSettleTypingMaxMs : LiveSettleMaxMs)) {
                                 stableCount = 0;
                                 g_livePhase.store(3, std::memory_order_release);
-                                liveSleepMs(settleStepMs, false);
-                                continue;
-                            }
-                            stableCount++;
-                            if (stableCount < 1 && settleTicks < 10) {
                                 liveSleepMs(settleStepMs, false);
                                 continue;
                             }
                         } else {
-                            // Sakin sahne (RPG / VN / Menü): harfler akıyorsa (daktilo) bitmesini bekle (maks. 12 adım ≈ 0.9 sn)
-                            const bool textGrowing   = (currSig->activeStrokeCells >= prevActiveCells + 5);
-                            const int  dynSettleMove = std::min(22, std::max(g_liveUseRegion ? 8 : 14,
-                                                                             liveStep.activeStrokeUnion / 24));
-                            const bool strokeMoving  = textGrowing || (liveStep.changedStrokeCells >= dynSettleMove);
+                            // Sakin sahne (RPG / VN / Menü): harfler akıyorsa (daktilo) bitmesini bekle.
+                            // "Uzuyor" = şimdiye dek görülen EN ÇOK harften de fazla harf var. Yanıp sönen ok, su, ateş gibi
+                            // kıpırtılar yeni rekor kırmadığı için artık beklemeyi uzatmaz; süre her durumda sınırlıdır.
+                            // Ağır yazan oyunda bir adımda tek harf gelir (2-3 hücre): sahne kıpırtısızsa onu da say.
+                            const int  growNeed    = (liveStep.changedBgRatio < 0.02f) ? 2 : 4;
+                            const bool textGrowing = (currSig->activeStrokeCells >= peakCells + growNeed);
+                            if (textGrowing) { peakCells = currSig->activeStrokeCells; growTicks++; lastGrowNs = loopNowNs; }
+                            // Geçiş animasyonu (kutu açılıyor/kararma): ekrandaki çizgilerin üçte biri birden değişiyor
+                            const bool transition  = (liveStep.changedStrokeCells >= std::max(22, liveStep.activeStrokeUnion / 3));
+                            const bool strokeMoving = textGrowing || transition;
                             prevMaskActive = currMask->activeCells;
-                            if (strokeMoving) sawTextGrowing = true;
+                            const u64 maxSettleMs = (growTicks >= 3) ? LiveSettleTypingMaxMs : LiveSettleMaxMs;
 
-                            if (strokeMoving && settleTicks < 12) {
+                            // Harf harf yazıldığı kesinleşti: son harften sonra oyunun duraksaması kadar sessizlik bekle
+                            if (growTicks >= 2 && settledMs < LiveTypingMaxMs &&
+                                (loopNowNs - lastGrowNs) / 1'000'000ULL < pace.stillNeededMs()) {
+                                stableCount = 0;
+                                g_livePhase.store(3, std::memory_order_release);
+                                liveSleepMs(settleStepMs, false);
+                                continue;
+                            }
+
+                            if (strokeMoving && settledMs < maxSettleMs) {
                                 stableCount = 0;
                                 g_livePhase.store(3, std::memory_order_release);
                                 liveSleepMs(settleStepMs, false);
@@ -4232,8 +5615,8 @@ void runInGameWorker(void*) {
                             }
 
                             stableCount++;
-                            const int reqStable = (sawTextGrowing && !recentAdvance) ? 2 : 1;
-                            if (stableCount < reqStable && settleTicks < 12) {
+                            const int reqStable = (growTicks >= 2) ? 2 : 1;
+                            if (stableCount < reqStable && settledMs < maxSettleMs) {
                                 liveSleepMs(settleStepMs, false);
                                 continue;
                             }
@@ -4244,10 +5627,16 @@ void runInGameWorker(void*) {
                             FrameDiff finalFull{}, finalRoi{};
                             bool finalHasRoi = false;
                             if (!evaluateMaskedChange(finalFull, finalRoi, finalHasRoi)) {
+                                if (!putAsideWords.empty() && !hasLiveBoxes()) {
+                                    std::lock_guard<std::mutex> lk(g_liveMutex);
+                                    g_liveWords      = std::move(putAsideWords);
+                                    g_liveTranslated = std::move(putAsideLines);
+                                    g_liveDataVersion.fetch_add(1, std::memory_order_acq_rel);
+                                }
+                                putAsideWords.clear();
+                                putAsideLines.clear();
                                 state = LiveState::Idle;
-                                sawTextGrowing = false;
                                 stableCount = 0;
-                                settleTicks = 0;
                                 g_livePhase.store(0, std::memory_order_release);
                                 liveSleepMs(idleStepMs, true);
                                 continue;
@@ -4256,7 +5645,8 @@ void runInGameWorker(void*) {
 
                         // Güvenlik soğuması
                         const u64 nowNs    = armTicksToNs(armGetSystemTick());
-                        const u64 minGapNs = recentAdvance ? 150'000'000ULL : LiveOcrCooldownNs;
+                        const u64 minGapNs = recentAdvance ? 100'000'000ULL : LiveOcrCooldownNs;
+                        g_lastSettleMs = static_cast<unsigned>((nowNs - settleStartNs) / 1'000'000ULL);
                         if (lastOcrNs != 0 && (nowNs - lastOcrNs) < minGapNs) {
                             const u64 remMs = std::min<u64>(250, ((minGapNs - (nowNs - lastOcrNs)) / 1'000'000ULL) + 15);
                             liveSleepMs(remMs, false);
@@ -4267,11 +5657,9 @@ void runInGameWorker(void*) {
                     }
                 }
 
-                // ─── OCR + ÖNBELLEKLİ ÇEVİRİ (MASKELİ SABİT METİN ŞERİDİ KIRPMA -> 3D ARKA PLANI KESER!) ───
+                // ─── OCR + ÖNBELLEKLİ ÇEVİRİ (MASKELİ KIRPMA) ───
                 state = LiveState::Idle;
-                sawTextGrowing = false;
                 stableCount = 0;
-                settleTicks = 0;
                 missingRoiTicks = 0;
                 settleHasRoi = false;
                 firstFrame  = false;
@@ -4282,7 +5670,7 @@ void runInGameWorker(void*) {
                 float rw = g_liveUseRegion ? g_liveRw : 1.0f;
                 float rh = g_liveUseRegion ? g_liveRh : 1.0f;
                 bool useCrop = g_liveUseRegion;
-                // Tam Ekran modunda öncelikle SABİT YAZI MASKESİNİ kırp (aksiyonda sadece altyazı şeridi gider!)
+                // Küçük dosya için yalnızca sabit yazı maskesinin bulunduğu alanı kırp
                 if (!useCrop && sigOk) {
                     float arx = 0, ary = 0, arw = 1, arh = 1;
                     if (!forced && currMask->valid && currMask->activeCells >= minPresence &&
@@ -4324,21 +5712,54 @@ void runInGameWorker(void*) {
                     continue;
                 }
 
-                LiveOcrOutcome out = executeInGameOcrAndTranslate(std::move(shot), rx, ry, rw, rh, lastOcrKey, consecutiveErrors, !forced);
+                // OCR yanıtı beklenirken yazı uzadıysa okunan metin yarımdır: çevirme, bitmesini bekle.
+                // Yalnızca harf harf yazdığı bilinen oyunda (ve oturumun ilk birkaç çevirisinde) bakılır.
+                const bool typedNow   = growTicks >= 2;
+                const bool watchTyping = !forced && sigOk && partialRetries < 4 &&
+                                         (typedNow || pace.waitMs > 0 || pace.translated < 3);
+                auto grewMeanwhile = [&]() -> bool {
+                    if (!watchTyping || !ScreenshotCapture::captureGameOnlyInto(scratch)) return false;
+                    if (!ScreenshotCapture::computeRegionSignatureFromRaw(
+                            scratch.rawJpeg, scratch.rawJpegLen,
+                            g_liveUseRegion, g_liveRx, g_liveRy, g_liveRw, g_liveRh, *prevSig, &scratch)) return false;
+                    const FrameDiff d = ScreenshotCapture::compareFrameSignatures(*prevSig, *currSig);
+                    return d.changedBgRatio < 0.05f && d.changedStrokeCells >= 3 &&
+                           prevSig->activeStrokeCells >= currSig->activeStrokeCells + 3;
+                };
+                LiveOcrOutcome out = executeInGameOcrAndTranslate(std::move(shot), rx, ry, rw, rh, lastOcrKey, consecutiveErrors, !forced,
+                                                                  false, grewMeanwhile);
                 if (g_liveStop.load(std::memory_order_acquire)) break;
 
                 lastOcrNs = armTicksToNs(armGetSystemTick());
+                if (out == LiveOcrOutcome::StillTyping) {
+                    pace.early();
+                    partialRetries++;
+                    state          = LiveState::Settling;
+                    settleStartNs  = lastOcrNs;
+                    lastGrowNs     = lastOcrNs;
+                    peakCells      = prevSig->activeStrokeCells;
+                    prevMaskActive = currMask->activeCells;
+                    growTicks      = 3;
+                    g_livePhase.store(3, std::memory_order_release);
+                    continue;
+                }
+                if (out == LiveOcrOutcome::NewTranslation) {
+                    const bool typedOn = textTypedOn(lastOcrKey, prevText);
+                    prevText = lastOcrKey;
+                    if (typedOn) pace.early(); // bir önceki çeviri bu cümlenin yarısıymış
+                    pace.finished(typedNow || typedOn);
+                }
+                partialRetries = 0;
+                growTicks      = 0;
                 if (out == LiveOcrOutcome::Error) {
-                    // Kullanıcıyı menüye atma -> hatayı okunaklı göster, 3 hatada 6 sn dinlenip devam et!
-                    if (consecutiveErrors >= 3) {
-                        consecutiveErrors = 0;
-                        liveSleepMs(6000, false);
-                    } else {
-                        liveSleepMs(LiveErrorDelayMs, false);
-                    }
+                    if (g_liveConfig.bridgeEnabled) break;
+                    // Hatayı okunaklı göster, üst üste hatada beklemeyi katla (1.5 -> 3 -> 6 -> 12 sn)
+                    const u64 waitMs = LiveErrorDelayMs << std::clamp(consecutiveErrors - 1, 0, 3);
+                    liveSleepMs(LiveErrorDelayMs, false);
                     if (g_livePhase.load(std::memory_order_acquire) == 2) {
                         g_livePhase.store(0, std::memory_order_release);
                     }
+                    if (waitMs > LiveErrorDelayMs) liveSleepMs(waitMs - LiveErrorDelayMs, consecutiveErrors < 3);
                 } else {
                     if (sigOk) {
                         *lastOcrSig = *currSig;
@@ -4351,12 +5772,11 @@ void runInGameWorker(void*) {
                         }
                     }
                     if (out == LiveOcrOutcome::NoText || out == LiveOcrOutcome::SameText) {
-                        // Boşa OCR gitti -> artan kota kalkanı (1. seferde 4 sn, 2+ seferde 8 sn; A/B basınca anında kalkar!)
-                        if (out == LiveOcrOutcome::NoText) consecutiveNoText++;
-                        const u64 backoffNs = (consecutiveNoText >= 2) ? (LiveWasteBackoffNs * 2ULL) : LiveWasteBackoffNs;
-                        wasteBackoffUntilNs = lastOcrNs + backoffNs;
+                        // Boşa OCR gitti: ilkinde kısa bekle, üst üste olursa katla (1 -> 2 -> 4 sn)
+                        consecutiveWaste++;
+                        wasteBackoffUntilNs = lastOcrNs + (LiveWasteBackoffNs << std::min(consecutiveWaste - 1, 2));
                     } else {
-                        consecutiveNoText   = 0;
+                        consecutiveWaste   = 0;
                         wasteBackoffUntilNs = 0;
                     }
                     liveSleepMs(LiveIdleStepMs, true);
@@ -4367,8 +5787,28 @@ void runInGameWorker(void*) {
         scratch.release();
     }
 
+}
+
+void runInGameWorker(void*) {
+    HttpClient::setCancelFlag(&g_liveStop);
+    liveSleepMs(80);
+
+    // Köprü ve bulut motorları ayrıdır; ayar oyun içinde diskten değişirse kapanmak yerine diğerine geç
+    while (!g_liveStop.load(std::memory_order_acquire)) {
+        const bool bridge = g_liveConfig.bridgeEnabled;
+        if (!bridge) runCloudWorker();
+        else if (g_liveAutoMode.load(std::memory_order_acquire)) runBridgeStreamWorker();
+        else runBridgeHotkeyWorker();
+
+        if (g_liveStop.load(std::memory_order_acquire) || g_liveConfig.bridgeEnabled == bridge) break;
+        clearLiveBoxes();
+        DebugLog::log("WORK", "Motor degisti: %s", g_liveConfig.bridgeEnabled ? "kopru" : "bulut");
+    }
+
+    flushTranslationCache(1);
     ScreenshotCapture::releaseSessionBuffers();
     HttpClient::setCancelFlag(nullptr);
+    g_livePhase.store(0, std::memory_order_release);
     g_liveStop.store(true, std::memory_order_release);
     g_liveFinished.store(true, std::memory_order_release);
 }
@@ -4464,6 +5904,7 @@ class InGameOverlayGui : public tsl::Gui {
         std::string fullOrig;
         std::vector<std::string> trLines;
         std::vector<std::string> origLines;
+        bool trRtl = false, origRtl = false;
         s32 y = 0;
         s32 h = 0;
     };
@@ -4471,6 +5912,7 @@ class InGameOverlayGui : public tsl::Gui {
     std::vector<LaidOutBox>  m_boxes;
     std::vector<ClassicCard> m_classicCards;
     uint64_t m_builtVersion = 0;
+    int      m_boxFadeStep  = 4;
     bool m_autoLive = true;
     bool m_classicList = false;
     bool m_started = false;
@@ -4496,6 +5938,15 @@ class InGameOverlayGui : public tsl::Gui {
     s32   m_touchLastY  = 0;
     bool  m_touchMoved  = false;
 
+    static constexpr u32 kClsSubFs   = 15;
+    static constexpr s32 kClsLineGap = 6;
+    static u32 classicMainFs() {
+        return (g_config.overlayFontScale == "small") ? 17 : (g_config.overlayFontScale == "large" ? 22 : 19);
+    }
+    int  m_shownPhase   = 0; // durum kutusunda yazan aşama
+    u64  m_phaseSinceNs = 0;
+    u64  m_emptySinceNs = 0; // Klasik Liste: yazı kaybolduktan sonra liste kısa süre durur
+
     // Sol kenardan kaydırma (Swipe -> TranslateNX ana menü) + UltraHand çıkış bilgisi
     std::string m_uhComboLabel;
     bool        m_swipeTracking = false;
@@ -4514,154 +5965,165 @@ class InGameOverlayGui : public tsl::Gui {
         if (idx < 0 || idx >= static_cast<int>(m_classicCards.size())) return;
         m_detailIdx = idx;
         m_detailScrollY = 0.0f;
-        const float wrapW = static_cast<float>(std::min<s32>(tsl::cfg::FramebufferWidth, 448) - 36);
+        const float wrapW = static_cast<float>(std::min<s32>(tsl::cfg::FramebufferWidth, 448) - 2 * kClsPadX);
         m_detailTrLines   = tsl::wrapText(m_classicCards[idx].fullTr, wrapW, "word", false, "", 0.0f, 22);
         m_detailOrigLines = tsl::wrapText(m_classicCards[idx].fullOrig, wrapW, "word", false, "", 0.0f, 17);
         if (m_detailTrLines.empty())   m_detailTrLines.push_back(m_classicCards[idx].fullTr);
         if (m_detailOrigLines.empty()) m_detailOrigLines.push_back(m_classicCards[idx].fullOrig);
+        for (auto& ln : m_detailTrLines)   ln = RtlShaper::shapeLineForDisplay(ln, nullptr, m_classicCards[idx].trRtl ? 1 : 0);
+        for (auto& ln : m_detailOrigLines) ln = RtlShaper::shapeLineForDisplay(ln, nullptr, m_classicCards[idx].origRtl ? 1 : 0);
 
-        s32 totalH = 34 + static_cast<s32>(m_detailTrLines.size()) * 28 + 26 +
-                     30 + static_cast<s32>(m_detailOrigLines.size()) * 23 + 30;
-        const s32 viewH = 720 - 52 - (m_controllerFocus ? 34 : 0);
-        m_detailMaxScrollY = std::max(0.0f, static_cast<float>(totalH - viewH));
+        const s32 totalH = kClsPadY + 26 + static_cast<s32>(m_detailTrLines.size()) * 29 + 28 +
+                           26 + static_cast<s32>(m_detailOrigLines.size()) * 24 + 16;
+        m_detailMaxScrollY = std::max(0.0f, static_cast<float>(totalH - kClsViewH));
     }
 
     void ensureSelectedVisible() {
         if (m_selectedIdx < 0 || m_selectedIdx >= static_cast<int>(m_classicCards.size())) return;
         const auto& c = m_classicCards[m_selectedIdx];
-        const s32 viewH = 720 - 52 - (m_controllerFocus ? 34 : 0);
         if (c.y < static_cast<s32>(m_classicScrollY)) {
             m_classicScrollY = static_cast<float>(c.y);
-        } else if (c.y + c.h > static_cast<s32>(m_classicScrollY) + viewH - 12) {
-            m_classicScrollY = static_cast<float>(c.y + c.h - viewH + 12);
+        } else if (c.y + c.h > static_cast<s32>(m_classicScrollY) + kClsViewH) {
+            m_classicScrollY = static_cast<float>(c.y + c.h - kClsViewH);
         }
         m_classicScrollY = std::clamp(m_classicScrollY, 0.0f, m_classicMaxScrollY);
     }
 
-    void drawClassicSidebar(tsl::gfx::Renderer* r) {
-        if (m_classicCards.empty()) return;
-        const s32 panelW = std::min<s32>(tsl::cfg::FramebufferWidth, 448);
-        const s32 panelH = 720;
-        const s32 headerH = 48;
-        const s32 footerH = m_controllerFocus ? 34 : 0;
-        const s32 viewTop = headerH + 2;
-        const s32 viewH   = panelH - viewTop - footerH;
+    // Klasik Liste paneli: başlık (48) + liste + her zaman görünen alt şerit (44). Durum bilgisi alt şerittedir;
+    // liste açıkken üstüne ayrı bir kutu çizilmez.
+    static constexpr s32 kClsHeaderH = 48;
+    static constexpr s32 kClsFooterH = 44;
+    static constexpr s32 kClsViewTop = kClsHeaderH + 1;
+    static constexpr s32 kClsViewH   = 720 - kClsViewTop - kClsFooterH;
+    static constexpr s32 kClsPadX    = 18;   // yazıların sol / sağ payı
+    static constexpr s32 kClsPadY    = 12;   // satır kartının üst / alt payı
 
-        // Koyu cam sol yan panel + sağ turkuaz ayraç
-        r->drawRect(0, 0, panelW, panelH, getOverlayBoxColor(g_config));
-        r->drawRect(panelW - 2, 0, 2, panelH, m_controllerFocus ? tsl::Color(0x0, 0xF, 0xE, 0xF) : tsl::Color(0x0, 0xC, 0xE, 0xB));
+    void drawClassicSidebar(tsl::gfx::Renderer* r, const tsl::Color& dotCol, const std::string& status) {
+        const s32 panelW   = std::min<s32>(tsl::cfg::FramebufferWidth, 448);
+        const s32 footerY  = 720 - kClsFooterH;
+        const s32 textW    = panelW - 2 * kClsPadX;
+        const bool detail  = m_detailIdx >= 0 && m_detailIdx < static_cast<int>(m_classicCards.size());
+        const bool light   = (g_config.overlayBoxColor == "white");
+        const tsl::Color accent(0x0, 0xD, 0xE, 0xF);
+        const tsl::Color barCol(0x0, 0x1, 0x2, 0xF);
+        const tsl::Color hair  = light ? tsl::Color(0x9, 0xA, 0xB, 0x9) : tsl::Color(0x4, 0x5, 0x6, 0x9);
+        const tsl::Color txtCol = getOverlayTextColor(g_config);
+        const tsl::Color subCol = light ? tsl::Color(0x4, 0x4, 0x5, 0xF) : tsl::Color(0x9, 0xB, 0xC, 0xF);
 
-        // Üst başlık şeridi
-        r->drawRect(0, 0, panelW - 2, headerH, m_controllerFocus ? tsl::Color(0x0, 0x3, 0x4, 0xF) : tsl::Color(0x0, 0x1, 0x2, 0xE));
-        r->drawRect(10, headerH - 1, panelW - 22, 1, tsl::Color(0x0, 0xD, 0xF, 0xC));
+        r->drawRect(0, 0, panelW, 720, getOverlayBoxColor(g_config));
 
-        if (m_detailIdx >= 0) {
-            r->drawString(L("\u2039 Listeye Dön", "\u2039 Back to List"), false, 14, 31, 19, tsl::Color(0x0, 0xF, 0xE, 0xF));
+        // ─── Başlık ───
+        r->drawRect(0, 0, panelW, kClsHeaderH, barCol);
+        r->drawRect(0, kClsHeaderH, panelW, 1, m_controllerFocus ? accent : tsl::Color(0x3, 0x4, 0x5, 0xF));
+        const std::string tip = detail ? L("Kapat", "Hide")
+                              : (m_autoLive ? L("Canlı", "Live") : L("Kapat", "Hide"));
+        const s32 tipW = std::min<s32>(r->getTextDimensions(tip, false, 15).first, panelW / 2 - 24);
+        if (detail) {
+            r->drawString(L("\u2039 Listeye Dön", "\u2039 Back to List"), false, kClsPadX, 31, 19, accent, panelW - 2 * kClsPadX);
         } else {
-            drawTranslateNxLogo(r, 10, 10, false);
-            r->drawString("TranslateNX", false, 64, 31, 20, tsl::Color(0xF, 0xF, 0xF, 0xF));
+            drawTranslateNxLogo(r, 12, 10, false);
+            r->drawString("TranslateNX", false, 68, 31, 20, tsl::Color(0xF, 0xF, 0xF, 0xF));
+            r->drawString(tip, false, panelW - tipW - kClsPadX, 30, 15,
+                          m_autoLive ? tsl::Color(0x2, 0xF, 0x6, 0xF) : tsl::Color(0xC, 0xD, 0xE, 0xF), tipW + 1);
         }
 
-        std::string tip = m_autoLive
-            ? L("CANLI", "LIVE")
-            : (getQuickHotkeyLabel(g_config.quickHotkey) + ": " + L("Kapat", "Hide"));
-        auto tdim = r->getTextDimensions(tip, false, 14);
-        r->drawString(tip, false, panelW - tdim.first - 14, 29, 14,
-                      m_autoLive ? tsl::Color(0x2, 0xF, 0x6, 0xF) : tsl::Color(0xF, 0xC, 0x2, 0xF));
+        // Sağdan sola yazılar panelin sağına yaslanır
+        auto lineX = [&](const std::string& ln, bool rtl, u32 fs) -> s32 {
+            return rtl ? std::max<s32>(kClsPadX, panelW - kClsPadX - r->getTextDimensions(ln, false, fs).first) : kClsPadX;
+        };
+        r->enableScissoring(0, kClsViewTop, panelW, kClsViewH);
 
-        const tsl::Color txtCol = getOverlayTextColor(g_config);
-        const tsl::Color subCol = (g_config.overlayBoxColor == "white")
-            ? tsl::Color(0x4, 0x4, 0x5, 0xF)
-            : tsl::Color(0x9, 0xB, 0xC, 0xF);
-
-        r->enableScissoring(0, viewTop, panelW - 2, viewH);
-
-        if (m_detailIdx >= 0 && m_detailIdx < static_cast<int>(m_classicCards.size())) {
-            // ─── DETAYLI GÖRÜNÜM (DOKUNMATİK / KONTROLCÜ KAYDIRMALI) ───
-            s32 curY = viewTop + 14 - static_cast<s32>(m_detailScrollY);
-            r->drawString(L("Çeviri", "Translation"), false, 16, curY + 18, 17, tsl::Color(0x2, 0xF, 0x6, 0xF));
-            curY += 28;
-            for (const auto& ln : m_detailTrLines) {
-                r->drawString(ln, false, 16, curY + 22, 22, txtCol, panelW - 34);
-                curY += 28;
-            }
-            curY += 16;
-            r->drawRect(14, curY, panelW - 30, 1, tsl::Color(0x4, 0x6, 0x7, 0x9));
-            curY += 14;
-            r->drawString(L("Orijinal Metin", "Original Text"), false, 16, curY + 17, 16, tsl::Color(0xF, 0x7, 0x5, 0xF));
+        if (detail) {
+            // ─── TEK METİN (dokunarak / kontrolcüyle kaydırılır) ───
+            const auto& card = m_classicCards[m_detailIdx];
+            s32 curY = kClsViewTop + kClsPadY - static_cast<s32>(m_detailScrollY);
+            r->drawString(L("Çeviri", "Translation"), false, kClsPadX, curY + 16, 14, accent, textW);
             curY += 26;
+            {
+                tsl::gfx::Renderer::RawTextScope raw; // satırlar zaten sıralı
+                for (const auto& ln : m_detailTrLines) {
+                    r->drawString(ln, false, lineX(ln, card.trRtl, 22), curY + 22, 22, txtCol, textW);
+                    curY += 29;
+                }
+            }
+            curY += 14;
+            r->drawRect(kClsPadX, curY, textW, 1, hair);
+            curY += 14;
+            r->drawString(L("Orijinal Metin", "Original Text"), false, kClsPadX, curY + 16, 14, subCol, textW);
+            curY += 26;
+            tsl::gfx::Renderer::RawTextScope raw;
             for (const auto& ln : m_detailOrigLines) {
-                r->drawString(ln, false, 16, curY + 17, 17, subCol, panelW - 34);
-                curY += 23;
+                r->drawString(ln, false, lineX(ln, card.origRtl, 17), curY + 17, 17, subCol, textW);
+                curY += 24;
             }
         } else {
-            // ─── KAYDIRILABİLİR KART LİSTESİ ───
-            const u32 mainFs = (g_config.overlayFontScale == "small") ? 17
-                             : (g_config.overlayFontScale == "large" ? 22 : 19);
-            const u32 subFs  = 14;
-
+            // ─── LİSTE ───
+            const u32 mainFs = classicMainFs();
             for (size_t i = 0; i < m_classicCards.size(); ++i) {
                 const auto& card = m_classicCards[i];
-                const s32 topY = viewTop + 8 + card.y - static_cast<s32>(m_classicScrollY);
-                if (topY + card.h < viewTop || topY > viewTop + viewH) continue;
+                const s32 topY = kClsViewTop + card.y - static_cast<s32>(m_classicScrollY);
+                if (topY + card.h < kClsViewTop || topY > footerY) continue;
 
-                // Kontrolcü odağı varsa seçili kartı vurgula
                 if (m_controllerFocus && static_cast<int>(i) == m_selectedIdx) {
-                    r->drawRect(6, topY - 4, panelW - 18, card.h, tsl::Color(0x0, 0x5, 0x7, 0x8));
-                    r->drawEmptyRect(6, topY - 4, panelW - 18, card.h, tsl::Color(0x0, 0xF, 0xE, 0xF));
+                    r->drawRect(0, topY, panelW, card.h, light ? tsl::Color(0x0, 0xB, 0xD, 0x5) : tsl::Color(0x0, 0x5, 0x7, 0x9));
+                    r->drawRect(0, topY, 4, card.h, accent);
                 }
 
-                s32 curY = topY;
+                s32 curY = topY + kClsPadY;
+                tsl::gfx::Renderer::RawTextScope raw; // satırlar zaten sıralı
                 for (const auto& ln : card.trLines) {
-                    r->drawString(ln, false, 16, curY + static_cast<s32>(mainFs), mainFs, txtCol, panelW - 34);
-                    curY += static_cast<s32>(mainFs) + 5;
+                    r->drawString(ln, false, lineX(ln, card.trRtl, mainFs), curY + static_cast<s32>(mainFs), mainFs, txtCol, textW);
+                    curY += static_cast<s32>(mainFs) + kClsLineGap;
                 }
+                curY += 3;
                 for (const auto& ln : card.origLines) {
-                    r->drawString(ln, false, 16, curY + static_cast<s32>(subFs), subFs, subCol, panelW - 34);
-                    curY += static_cast<s32>(subFs) + 4;
+                    r->drawString(ln, false, lineX(ln, card.origRtl, kClsSubFs), curY + static_cast<s32>(kClsSubFs), kClsSubFs, subCol, textW);
+                    curY += static_cast<s32>(kClsSubFs) + 5;
                 }
-                curY += 5;
-                r->drawRect(14, curY, panelW - 32, 1, tsl::Color(0x4, 0x6, 0x7, 0x8));
+                if (i + 1 < m_classicCards.size()) r->drawRect(kClsPadX, topY + card.h - 1, textW, 1, hair);
             }
         }
 
         r->disableScissoring();
 
         // Kaydırma çubuğu (taşan içerik varsa)
-        const float activeScroll = (m_detailIdx >= 0) ? m_detailScrollY : m_classicScrollY;
-        const float activeMax    = (m_detailIdx >= 0) ? m_detailMaxScrollY : m_classicMaxScrollY;
+        const float activeScroll = detail ? m_detailScrollY : m_classicScrollY;
+        const float activeMax    = detail ? m_detailMaxScrollY : m_classicMaxScrollY;
         if (activeMax > 0.0f) {
-            float pct = activeScroll / activeMax;
-            s32 barH = std::max(30, static_cast<s32>((viewH * viewH) / (viewH + activeMax)));
-            s32 barY = viewTop + 4 + static_cast<s32>(pct * (viewH - 8 - barH));
-            r->drawRect(panelW - 7, viewTop + 4, 3, viewH - 8, tsl::Color(0x2, 0x3, 0x4, 0x8));
-            r->drawRect(panelW - 7, barY, 3, barH, tsl::Color(0x0, 0xF, 0xE, 0xE));
-
-            // Altta hâlâ metin varsa ufak "Kaydır" ipucu
-            if (!m_controllerFocus && activeScroll < activeMax - 8.0f) {
-                std::string more = L("\u25BC Kaydır", "\u25BC Scroll");
-                auto mdim = r->getTextDimensions(more, false, 13);
-                s32 mw = mdim.first + 16;
-                s32 mx = (panelW - mw) / 2;
-                s32 my = panelH - 26;
-                r->drawRect(mx, my, mw, 20, tsl::Color(0x0, 0x1, 0x2, 0xD));
-                r->drawEmptyRect(mx, my, mw, 20, tsl::Color(0x0, 0xD, 0xF, 0xC));
-                r->drawString(more, false, mx + 8, r->getVerticalCenterBaseline(my, 20, 13), 13, tsl::Color(0x0, 0xF, 0xE, 0xF));
-            }
+            const s32 barH = std::max(30, static_cast<s32>((kClsViewH * kClsViewH) / (kClsViewH + activeMax)));
+            const s32 barY = kClsViewTop + 4 + static_cast<s32>((activeScroll / activeMax) * (kClsViewH - 8 - barH));
+            r->drawRect(panelW - 6, barY, 3, barH, accent);
         }
 
-        // TV/Kontrolcü kaydırma odağı aktifken alt ipucu çubuğu
+        // ─── Alt şerit: durum + tuşlar ───
+        r->drawRect(0, footerY, panelW, kClsFooterH, barCol);
+        r->drawRect(0, footerY, panelW, 1, m_controllerFocus ? accent : tsl::Color(0x3, 0x4, 0x5, 0xF));
+        std::string keys;
         if (m_controllerFocus) {
-            r->drawRect(0, panelH - footerH, panelW - 2, footerH, tsl::Color(0x0, 0x2, 0x3, 0xF));
-            r->drawRect(0, panelH - footerH, panelW - 2, 1, tsl::Color(0x0, 0xE, 0xF, 0xD));
-            std::string ftxt = (m_detailIdx >= 0)
-                ? L("[\uE0AF\uE0B0] Kaydır   [B] Liste   [X] Kapat", "[\uE0AF\uE0B0] Scroll   [B] List   [X] Hide")
-                : L("[\uE0AF\uE0B0] Kaydır   [A] Detay   [B] Oyun   [X] Kapat", "[\uE0AF\uE0B0] Scroll   [A] Detail   [B] Game   [X] Hide");
-            auto fdim = r->getTextDimensions(ftxt, false, 14);
-            r->drawString(ftxt, false, std::max(10, (panelW - fdim.first) / 2),
-                          r->getVerticalCenterBaseline(panelH - footerH, footerH, 14),
-                          14, tsl::Color(0xE, 0xF, 0xF, 0xF), panelW - 16);
+            keys = detail ? L("[\uE0AF\uE0B0] Kaydır   [B] Liste   [X] Kapat", "[\uE0AF\uE0B0] Scroll   [B] List   [X] Hide")
+                          : L("[\uE0AF\uE0B0] Kaydır   [A] Detay   [B] Oyun   [X] Kapat", "[\uE0AF\uE0B0] Scroll   [A] Detail   [B] Game   [X] Hide");
+        } else {
+            keys = L("Çıkış: ", "Exit: ") + m_uhComboLabel + L(" / Sol Kaydır", " / Swipe Left");
         }
+        r->drawRect(kClsPadX, footerY + 11, 7, 7, dotCol);
+        r->drawString(status, false, kClsPadX + 14, footerY + 19, 14, tsl::Color(0xF, 0xF, 0xF, 0xF), textW - 14);
+        r->drawString(keys, false, kClsPadX, footerY + 36, 12, tsl::Color(0x9, 0xB, 0xC, 0xF), textW);
+        r->drawRect(panelW - 1, 0, 1, 720, m_controllerFocus ? accent : tsl::Color(0x3, 0x4, 0x5, 0xF));
+    }
+
+    // Canlı modda yazı değişirken eldeki liste, yenisi gelene kadar (en çok 1,5 sn) ekranda kalır.
+    // Liste oyundaki yazının üstünü örtmediği için eski çeviri yanıltmaz; yanıp sönmesi rahatsız ederdi.
+    bool holdClassicList() {
+        const bool canHold = m_classicList && m_autoLive && !m_classicCards.empty() && !m_controllerFocus &&
+                             !g_livePaused.load(std::memory_order_acquire) && !hasLiveBoxes();
+        if (!canHold) { m_emptySinceNs = 0; return false; }
+        const u64 now = armTicksToNs(armGetSystemTick());
+        if (m_emptySinceNs == 0) m_emptySinceNs = now;
+        const int phase = g_livePhase.load(std::memory_order_acquire);
+        const u64 limit = (phase == 1 || phase == 3) ? 10'000'000'000ULL : 1'500'000'000ULL;
+        if (now - m_emptySinceNs < limit) return true;
+        m_emptySinceNs = 0;
+        return false;
     }
 
     void drawOverlay(tsl::gfx::Renderer* r) {
@@ -4670,7 +6132,7 @@ class InGameOverlayGui : public tsl::Gui {
 
         // Yeni çeviri geldiyse yerleşimi yalnızca 1 kez güncelle
         uint64_t curVer = g_liveDataVersion.load(std::memory_order_acquire);
-        if (curVer != m_builtVersion) {
+        if (curVer != m_builtVersion && !holdClassicList()) {
             const bool hadContent = m_classicList ? !m_classicCards.empty() : !m_boxes.empty();
             std::vector<OcrWord> words;
             std::vector<std::string> translated;
@@ -4701,28 +6163,28 @@ class InGameOverlayGui : public tsl::Gui {
                     return a.w.y < b.w.y;
                 });
 
-                const u32 mainFs = (g_config.overlayFontScale == "small") ? 17
-                                 : (g_config.overlayFontScale == "large" ? 22 : 19);
-                const float wrapW = static_cast<float>(std::min<s32>(tsl::cfg::FramebufferWidth, 448) - 36);
+                const u32 mainFs = classicMainFs();
+                const float wrapW = static_cast<float>(std::min<s32>(tsl::cfg::FramebufferWidth, 448) - 2 * kClsPadX);
                 s32 curY = 0;
                 for (const auto& it : items) {
                     ClassicCard c;
                     c.fullTr    = it.tr;
                     c.fullOrig  = it.w.text;
                     c.trLines   = tsl::wrapText(it.tr, wrapW, "word", false, "", 0.0f, mainFs);
-                    c.origLines = tsl::wrapText(it.w.text, wrapW, "word", false, "", 0.0f, 14);
+                    c.origLines = tsl::wrapText(it.w.text, wrapW, "word", false, "", 0.0f, kClsSubFs);
                     if (c.trLines.empty())   c.trLines.push_back(it.tr);
                     if (c.origLines.empty()) c.origLines.push_back(it.w.text);
-                    for (auto& ln : c.trLines)   ln = RtlShaper::shapeLineForDisplay(ln);
-                    for (auto& ln : c.origLines) ln = RtlShaper::shapeLineForDisplay(ln);
+                    c.trRtl   = RtlShaper::isRtlText(it.tr);
+                    c.origRtl = RtlShaper::isRtlText(it.w.text);
+                    for (auto& ln : c.trLines)   ln = RtlShaper::shapeLineForDisplay(ln, nullptr, c.trRtl ? 1 : 0);
+                    for (auto& ln : c.origLines) ln = RtlShaper::shapeLineForDisplay(ln, nullptr, c.origRtl ? 1 : 0);
                     c.y = curY;
-                    c.h = static_cast<s32>(c.trLines.size()) * (static_cast<s32>(mainFs) + 5) +
-                          static_cast<s32>(c.origLines.size()) * 18 + 16;
+                    c.h = static_cast<s32>(c.trLines.size()) * (static_cast<s32>(mainFs) + kClsLineGap) + 3 +
+                          static_cast<s32>(c.origLines.size()) * (static_cast<s32>(kClsSubFs) + 5) + 2 * kClsPadY;
                     curY += c.h;
                     m_classicCards.push_back(std::move(c));
                 }
-                const s32 viewH = 720 - 54;
-                m_classicMaxScrollY = std::max(0.0f, static_cast<float>(curY + 12 - viewH));
+                m_classicMaxScrollY = std::max(0.0f, static_cast<float>(curY - kClsViewH));
 
                 const bool openNow = !m_classicCards.empty();
                 g_classicSidebarOpen.store(openNow, std::memory_order_release);
@@ -4737,46 +6199,44 @@ class InGameOverlayGui : public tsl::Gui {
 
             m_builtVersion = curVer;
             const bool hasContentNow = m_classicList ? !m_classicCards.empty() : !m_boxes.empty();
+            if (!hadContent && hasContentNow) {
+                m_boxFadeStep = 1; // 4 karelik (~65ms) ipek gibi yumuşak giriş!
+            } else if (!hasContentNow) {
+                m_boxFadeStep = 0;
+            }
             if (!m_autoLive && !hadContent && hasContentNow) {
                 m_hintFrames = 0;
                 m_hintIsClose = true;
             }
         }
 
-        if (m_classicList) {
-            drawClassicSidebar(r);
-        } else if (!m_boxes.empty()) {
-            drawOnScreenBoxes(r, m_boxes, g_config);
+        if (!m_boxes.empty()) {
+            if (m_boxFadeStep < 4) m_boxFadeStep++;
+            drawOnScreenBoxes(r, m_boxes, g_config, m_boxFadeStep);
         }
 
-        const int phase = g_livePhase.load(std::memory_order_acquire);
+        // Canlı modda aşama saniyede birkaç kez değişebilir: durum kutusunun yazısı ve genişliği titremesin diye
+        // yeni aşama ancak kısa süre kalıcıysa yazılır (hata hemen görünür)
+        const int livePhase = g_livePhase.load(std::memory_order_acquire);
+        const u64 phaseNow  = armTicksToNs(armGetSystemTick());
+        if (livePhase == m_shownPhase) {
+            m_phaseSinceNs = phaseNow;
+        } else if (!m_autoLive || livePhase == 2 || m_shownPhase == 2 || phaseNow - m_phaseSinceNs >= 400'000'000ULL) {
+            m_shownPhase   = livePhase;
+            m_phaseSinceNs = phaseNow;
+        }
+        const int phase = m_shownPhase;
         const bool hasContent = m_classicList ? !m_classicCards.empty() : !m_boxes.empty();
         const std::string hk = getQuickHotkeyLabel(g_config.quickHotkey);
-
-        // Klasik Liste açıkken alt şeritte kapatma & çıkış bilgisini göster (odağı almadan!)
-        if (m_classicList && !m_classicCards.empty() && phase == 0) {
-            if (!m_controllerFocus) {
-                const s32 panelW = std::min<s32>(tsl::cfg::FramebufferWidth, 448);
-                const s32 footerH = 26;
-                r->drawRect(0, 720 - footerH, panelW - 2, footerH, tsl::Color(0x0, 0x1, 0x2, 0xD));
-                r->drawRect(0, 720 - footerH, panelW - 2, 1, tsl::Color(0x2, 0x6, 0x8, 0xA));
-                std::string ftxt = m_autoLive
-                    ? (L("Çıkış: ", "Exit: ") + m_uhComboLabel + L(" / Sol Kaydır", " / Swipe Left"))
-                    : (hk + L(": Kapat  |  Çıkış: ", ": Hide  |  Exit: ") + m_uhComboLabel + L(" / Sol Kaydır", " / Swipe"));
-                auto fdim = r->getTextDimensions(ftxt, false, 12);
-                r->drawString(ftxt, false, std::max(8, (panelW - fdim.first) / 2),
-                              r->getVerticalCenterBaseline(720 - footerH, footerH, 12),
-                              12, tsl::Color(0xA, 0xC, 0xD, 0xE), panelW - 14);
-            }
-            return;
-        }
 
         // Sürekli görünen kompakt, yarı saydam bilgi kutusu (rahatsız etmeyen zarif boyut)
         tsl::Color dotCol(0x2, 0xE, 0x5, 0xF);
         std::string line1;
         if (phase == 1) {
             dotCol = tsl::Color(0x0, 0xD, 0xF, 0xF);
-            line1 = L("Çevriliyor...", "Translating...");
+            line1 = (m_autoLive && g_liveConfig.bridgeEnabled)
+                ? (L("Köprüye bağlanıyor: ", "Connecting to bridge: ") + getBridgeDeviceDisplay())
+                : L("Çevriliyor...", "Translating...");
         } else if (phase == 2) {
             dotCol = tsl::Color(0xF, 0x3, 0x3, 0xF);
             std::string errCopy;
@@ -4790,18 +6250,26 @@ class InGameOverlayGui : public tsl::Gui {
             line1 = L("Canlı • Yazı okunuyor...", "Live • Reading text...");
         } else if (m_autoLive && g_livePaused.load(std::memory_order_acquire)) {
             dotCol = tsl::Color(0xF, 0xC, 0x2, 0xF);
-            line1 = L("Canlı Duraklatıldı • Devam: " + hk, "Live Paused • Resume: " + hk);
+            line1 = g_liveConfig.bridgeEnabled
+                ? L("Köprü Duraklatıldı • Devam: ", "Paused • Resume: ") + hk
+                : L("Canlı Duraklatıldı • Devam: ", "Paused • Resume: ") + hk;
         } else if (m_autoLive) {
             dotCol = tsl::Color(0x2, 0xE, 0x5, 0xF);
-            line1 = L("Canlı Çeviri • Duraklat: " + hk, "Live Active • Pause: " + hk);
+            line1 = g_liveConfig.bridgeEnabled
+                ? L("Anlık Köprü • Duraklat: ", "Live Translate • Pause: ") + hk
+                : L("Canlı Çeviri • Duraklat: ", "Live Translate • Pause: ") + hk;
         } else if (hasContent) {
             dotCol = tsl::Color(0xF, 0xC, 0x2, 0xF);
-            line1 = L(hk + ": Yeni Çevir / Kapat",
-                      hk + ": Re-Translate / Hide");
+            line1 = hk + ": " + L("Yeni Çevir / Kapat", "Translate again or hide");
         } else {
             dotCol = tsl::Color(0x0, 0xF, 0xE, 0xF);
-            line1 = L("Çevirmek için " + hk + "'a bas",
-                      "Press " + hk + " to translate");
+            line1 = Lf("Çevirmek için {0} bas", "Press {0} to translate", hk);
+        }
+
+        // Klasik Liste açıksa durum bilgisi panelin alt şeridindedir; üstüne ayrı kutu çizilmez
+        if (m_classicList && hasContent) {
+            drawClassicSidebar(r, dotCol, line1);
+            return;
         }
 
         const std::string line2 = L("Çıkış: ", "Exit: ") + m_uhComboLabel + L(" / Sol Kaydır", " / Swipe Left");
@@ -4898,10 +6366,11 @@ public:
         const s32 panelW = std::min<s32>(tsl::cfg::FramebufferWidth, 448);
 
         if (touchCount > 0) {
-            const s32 tx = static_cast<s32>(touchPos.x);
+            // Ultrahand sağ taraftaysa panel ekranın sağındadır: dokunuşu panel koordinatına çevir
+            const s32 tx = static_cast<s32>(touchPos.x) - static_cast<s32>(ult::layerEdge);
             const s32 ty = static_cast<s32>(touchPos.y);
             if (!m_touchActive) {
-                if (tx < panelW) {
+                if (tx >= 0 && tx < panelW) {
                     m_touchActive = true;
                     m_touchStartX = tx;
                     m_touchStartY = ty;
@@ -4925,7 +6394,9 @@ public:
         } else if (m_touchActive) {
             // Parmak kaldırıldı — sürükleme değilse dokunma eylemini işle
             if (!m_touchMoved) {
-                if (m_touchStartY <= 48) {
+                if (m_touchStartY >= 720 - kClsFooterH) {
+                    // alt şerit: altında kalan karta dokunulmuş sayma
+                } else if (m_touchStartY <= kClsHeaderH) {
                     if (m_detailIdx >= 0) {
                         m_detailIdx = -1; // Üst çubuğa dokun -> listeye dön
                     } else if (m_touchStartX >= panelW - 140 && !m_autoLive) {
@@ -4935,7 +6406,7 @@ public:
                     m_detailIdx = -1; // Detay ekranında tek dokunuş -> listeye dön
                 } else {
                     // Hangi karta dokunulduğunu bul -> detayını aç!
-                    const s32 contentY = (m_touchStartY - 58) + static_cast<s32>(m_classicScrollY);
+                    const s32 contentY = (m_touchStartY - kClsViewTop) + static_cast<s32>(m_classicScrollY);
                     for (size_t i = 0; i < m_classicCards.size(); ++i) {
                         if (contentY >= m_classicCards[i].y && contentY <= m_classicCards[i].y + m_classicCards[i].h) {
                             m_selectedIdx = static_cast<int>(i);
@@ -5005,6 +6476,7 @@ public:
     }
 
     void update() override {
+        if (applyRemoteSettings()) m_builtVersion = ~0ULL; // kutuları yeni görünümle yeniden diz
         if (g_liveStop.load(std::memory_order_acquire)) {
             g_liveViewActive.store(false, std::memory_order_release);
             g_classicSidebarOpen.store(false, std::memory_order_release);
@@ -5065,6 +6537,16 @@ public:
 
 } // namespace
 
+static bool applyRemoteSettings() {
+    if (!SettingsSync::consumeChanged()) return false;
+    reloadConfigFromDisk();
+    g_liveConfigForce.store(true, std::memory_order_release);
+    g_quickHotkeyMask.store(getQuickHotkeyMask(g_config.quickHotkey), std::memory_order_release);
+    // Tam Ekran <-> Seçili Alan oyun içinde de geçer; Klasik Liste farklı pencere ister, sonraki açılışta geçerli olur
+    if (g_config.translateMode != "classic") g_liveUseRegion = (g_config.translateMode == "region");
+    return true;
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // DÜŞÜK BELLEK (RAM) CRASH KALKANI UYARI EKRANI
 // ═══════════════════════════════════════════════════════════════════════════
@@ -5097,14 +6579,14 @@ public:
             std::string stat1 = L("Algılanan Bellek: ", "Detected Memory: ") + formatMemoryMB(mem.totalBytes);
             std::string stat2 = L("Kullanılabilir Boş: ", "Available Free: ") + formatMemoryMB(mem.freeBytes);
             std::string stat3 = L("Tam Ekran / Seçili Alan için gerekli: 10 MB",
-                                  "Required for Full Screen / Area: 10 MB");
+                                  "Required for Full Screen: 10 MB");
             r->drawString(stat1, false, cardX + 16, cardY + 72,  15, tsl::Color(0xF, 0xF, 0xF, 0xF), cardW - 32);
             r->drawString(stat2, false, cardX + 16, cardY + 96,  15, tsl::Color(0xC, 0xD, 0xE, 0xF), cardW - 32);
             r->drawString(stat3, false, cardX + 16, cardY + 122, 14, tsl::Color(0x0, 0xF, 0xE, 0xF), cardW - 32);
 
             r->drawRect(cardX + 14, cardY + 138, cardW - 28, 1, tsl::Color(0x6, 0x5, 0x3, 0xC));
 
-            std::string fixTitle = L("Çözüm (5 Saniye — Crash Önler):", "Fix (5 Seconds — Prevents Crash):");
+            std::string fixTitle = L("Çözüm (5 Saniye — Crash Önler):", "How to fix:");
             r->drawString(fixTitle, false, cardX + 16, cardY + 164, 15, tsl::Color(0xF, 0xC, 0x2, 0xF), cardW - 32);
 
             std::string step = L("UltraHand menüsünde [+] > System > Overlay Memory ayarını 10 MB yapıp konsolu yeniden başlat.",
@@ -5182,11 +6664,12 @@ void swapToLowMemoryWarning(bool autoLive, bool forRegionSelect) {
 // ═══════════════════════════════════════════════════════════════════════════
 class TranslateGui : public tsl::Gui {
     BrandedOverlayFrame* m_frame = nullptr;
-    IconListItem* m_translateBtn = nullptr;
     IconListItem* m_liveBtn = nullptr;
-    IconListItem* m_modeBtn = nullptr;
-    IconListItem* m_helpBtn = nullptr;
+    IconListItem* m_hotkeyBtn = nullptr;
+    IconListItem* m_areaBtn = nullptr;
+    IconListItem* m_connBtn = nullptr;
     IconListItem* m_settingsBtn = nullptr;
+    IconListItem* m_helpBtn = nullptr;
     std::string   m_lastLang;
 
     static void startInGame(bool autoLive) {
@@ -5205,56 +6688,92 @@ class TranslateGui : public tsl::Gui {
         tsl::changeTo<InGameOverlayGui>(autoLive, isClassic);
     }
 
+    static bool isBridgeDisconnected() {
+        return g_config.bridgeEnabled &&
+               (g_config.bridgeUrl.empty() || g_bridgeConnState.load(std::memory_order_acquire) < 0);
+    }
+
+    static std::string getConnectionRowValue() {
+        if (g_config.bridgeEnabled) {
+            std::string dev = getBridgeDeviceDisplay();
+            if (dev.empty()) return L("Kurulu değil", "No device paired");
+            const int st = g_bridgeConnState.load(std::memory_order_acquire);
+            if (st > 0) return dev + L(" · Bağlı", " · Connected");
+            if (st < 0) return dev + L(" · Yok", " · Not connected");
+            return dev;
+        }
+        std::string o = (g_config.ocrApi == OcrApi::GoogleVision) ? "Vision" : "OCR.s";
+        std::string t = (g_config.translateApi == TranslateApi::DeepL) ? "DeepL"
+                      : (g_config.translateApi == TranslateApi::GoogleCloud ? "Google" : "MyMem");
+        return o + " + " + t;
+    }
+
+    void syncMenuLabels() {
+        if (m_liveBtn)     m_liveBtn->setLabel(L("Canlı Çevir", "Live Translate"));
+        if (m_hotkeyBtn)   m_hotkeyBtn->setLabel(L("Tuşla Çevir", "Hotkey Translate"));
+        if (m_areaBtn)     m_areaBtn->setLabel(L("Ekran Alanı", "Screen Area"));
+        if (m_connBtn)     m_connBtn->setLabel(L("Çeviri Kaynağı", "Translate Source"));
+        if (m_settingsBtn) m_settingsBtn->setLabel(L("Ayarlar", "Settings"));
+        if (m_helpBtn)     m_helpBtn->setLabel(L("Yardım", "Help"));
+    }
+
 public:
     tsl::elm::Element* createUI() override {
         m_frame = new BrandedOverlayFrame("TranslateNX");
         m_lastLang = g_config.uiLang;
         auto* list = new tsl::elm::List();
 
-        // 1) Çevir (kısayol bekler — sağda mod yazmaz!)
-        m_translateBtn = new IconListItem(MenuIcon::Translate, L("Çevir", "Translate"));
-        m_translateBtn->setClickListener([](u64 keys) -> bool {
-            if (keys & HidNpadButton_A) {
-                startInGame(false);
-                return true;
-            }
-            return false;
-        });
-        list->addItem(m_translateBtn);
-
-        // 2) Canlı Çevir (otomatik — sağda mod yazmaz!)
+        // 1) Canlı Çevir (yanında turkuaz yazı yok — tertemiz ana menü!)
         m_liveBtn = new IconListItem(MenuIcon::Live, L("Canlı Çevir", "Live Translate"));
         m_liveBtn->setClickListener([](u64 keys) -> bool {
             if (keys & HidNpadButton_A) {
-                startInGame(true);
+                if (isBridgeDisconnected()) {
+                    tsl::changeTo<ConnectWizardGui>(true, false);
+                } else {
+                    startInGame(true);
+                }
                 return true;
             }
             return false;
         });
         list->addItem(m_liveBtn);
 
-        // 3) Çeviri Modu (Tam Ekran / Seçili Alan / Klasik Liste)
-        m_modeBtn = new IconListItem(MenuIcon::Mode, L("Çeviri Modu", "Translation Mode"),
-                                     getTranslateModeLabel(g_config.translateMode));
-        m_modeBtn->setClickListener([](u64 keys) -> bool {
+        // 2) Tuşla Çevir
+        m_hotkeyBtn = new IconListItem(MenuIcon::Translate, L("Tuşla Çevir", "Hotkey Translate"));
+        m_hotkeyBtn->setClickListener([](u64 keys) -> bool {
+            if (keys & HidNpadButton_A) {
+                if (isBridgeDisconnected()) {
+                    tsl::changeTo<ConnectWizardGui>(true, false);
+                } else {
+                    startInGame(false);
+                }
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_hotkeyBtn);
+
+        // 3) Ekran Alanı
+        m_areaBtn = new IconListItem(MenuIcon::Mode, L("Ekran Alanı", "Screen Area"));
+        m_areaBtn->setClickListener([](u64 keys) -> bool {
             if (keys & HidNpadButton_A) {
                 tsl::changeTo<TranslateModeGui>();
                 return true;
             }
             return false;
         });
-        list->addItem(m_modeBtn);
+        list->addItem(m_areaBtn);
 
-        // 4) Yardım
-        m_helpBtn = new IconListItem(MenuIcon::Help, L("Yardım", "Help"));
-        m_helpBtn->setClickListener([](u64 keys) -> bool {
+        // 4) Çeviri Kaynağı (PC/Telefon veya Bulut)
+        m_connBtn = new IconListItem(MenuIcon::Api, L("Çeviri Kaynağı", "Translate Source"));
+        m_connBtn->setClickListener([](u64 keys) -> bool {
             if (keys & HidNpadButton_A) {
-                tsl::changeTo<HelpGui>();
+                tsl::changeTo<BridgeMenuGui>();
                 return true;
             }
             return false;
         });
-        list->addItem(m_helpBtn);
+        list->addItem(m_connBtn);
 
         // 5) Ayarlar
         m_settingsBtn = new IconListItem(MenuIcon::Settings, L("Ayarlar", "Settings"));
@@ -5267,12 +6786,75 @@ public:
         });
         list->addItem(m_settingsBtn);
 
+        // 6) Yardım
+        m_helpBtn = new IconListItem(MenuIcon::Help, L("Yardım", "Help"));
+        m_helpBtn->setClickListener([](u64 keys) -> bool {
+            if (keys & HidNpadButton_A) {
+                tsl::changeTo<HelpGui>();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(m_helpBtn);
+
+        // Düzenli alt durum kartı (Kaynak/Bağlantı + Hedef Dil + Ekran Alanı + Kısayol)
+        list->addItem(new tsl::elm::CustomDrawer([](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
+            const s32 by = y + 8;
+            const s32 bh = h - 12;
+            r->drawRoundedRect(static_cast<float>(x), static_cast<float>(by),
+                               static_cast<float>(w), static_cast<float>(bh), 8.0f,
+                               tsl::Color(0x1, 0x2, 0x3, 0xC));
+            r->drawEmptyRect(x, by, w, bh, tsl::Color(0x3, 0x5, 0x6, 0xB));
+
+            std::string srcTxt;
+            tsl::Color dotCol(0x3, 0xC, 0xF, 0xF);
+            if (g_config.bridgeEnabled) {
+                const int st = g_bridgeConnState.load(std::memory_order_acquire);
+                const unsigned ms = g_bridgeLastTotalMs.load(std::memory_order_acquire);
+                if (g_config.bridgeUrl.empty() || st < 0) {
+                    srcTxt = L("PC / Tel · Yok", "PC / Phone · Not connected");
+                    dotCol = tsl::Color(0xF, 0x4, 0x4, 0xF);
+                } else if (ms > 0) {
+                    srcTxt = L("PC / Tel · ", "PC / Phone · ") + std::to_string(ms) + " ms";
+                    dotCol = tsl::Color(0x2, 0xF, 0x7, 0xF);
+                } else {
+                    srcTxt = L("PC / Tel · Hazır", "PC / Phone · Ready");
+                    dotCol = (st > 0) ? tsl::Color(0x2, 0xF, 0x7, 0xF) : tsl::Color(0xF, 0xC, 0x2, 0xF);
+                }
+            } else {
+                std::string t = (g_config.translateApi == TranslateApi::DeepL) ? "DeepL"
+                              : (g_config.translateApi == TranslateApi::GoogleCloud ? "Google" : "MyMem");
+                srcTxt = L("Bulut · ", "Cloud · ") + t;
+            }
+
+            // Üst satır: sol = Kaynak durumu, sağ = Hedef Dil
+            r->drawRoundedRect(static_cast<float>(x + 12), static_cast<float>(by + 13), 7.0f, 7.0f, 3.5f, dotCol);
+            r->drawString(srcTxt, false, x + 24, by + 21, 13, tsl::Color(0xF, 0xF, 0xF, 0xF), w / 2 - 16);
+
+            std::string dstTxt = L("Hedef: ", "Target: ") + getLanguageName(g_config.dstLang);
+            s32 dstW = r->getTextDimensions(dstTxt, false, 13).first;
+            dstW = std::min<s32>(dstW, w / 2 - 24);
+            r->drawString(dstTxt, false, x + w - 12 - dstW, by + 21, 13, tsl::Color(0xC, 0xE, 0xF, 0xF), dstW + 1);
+
+            // İnce ayırıcı çizgi
+            r->drawRect(x + 12, by + 30, w - 24, 1, tsl::Color(0x3, 0x4, 0x5, 0x8));
+
+            // Alt satır: sol = Ekran Alanı, sağ = Kısayol
+            std::string areaTxt = L("Alan: ", "Area: ") + getTranslateModeLabel(g_config.translateMode);
+            r->drawString(areaTxt, false, x + 12, by + 48, 12, tsl::Color(0x9, 0xB, 0xC, 0xF), w / 2 - 4);
+
+            std::string hkTxt = getQuickHotkeyLabel(g_config.quickHotkey);
+            s32 hkW = r->getTextDimensions(hkTxt, false, 12).first;
+            hkW = std::min<s32>(hkW, w / 2 - 24);
+            r->drawString(hkTxt, false, x + w - 12 - hkW, by + 48, 12, tsl::Color(0x9, 0xB, 0xC, 0xF), hkW + 1);
+        }), 68);
+
         // Düşük Bellek (6 MB) Algılanırsa Ana Menüde Anında Uyarı Kartı!
         if (isLowOverlayMemory()) {
             list->addItem(new tsl::elm::CustomDrawer([](tsl::gfx::Renderer* r, s32 x, s32 y, s32 w, s32 h) {
                 auto mem = getOverlayMemoryInfo();
-                const s32 by = y + 10;
-                const s32 bh = h - 14;
+                const s32 by = y + 6;
+                const s32 bh = h - 10;
                 r->drawRoundedRect(static_cast<float>(x), static_cast<float>(by),
                                    static_cast<float>(w), static_cast<float>(bh), 8.0f,
                                    tsl::Color(0x2, 0x1, 0x0, 0xD));
@@ -5287,9 +6869,10 @@ public:
                 r->drawString(l1, false, x + 14, by + 22, 15, tsl::Color(0xF, 0xC, 0x2, 0xF), w - 22);
                 r->drawString(l2, false, x + 14, by + 44, 13, tsl::Color(0xE, 0xF, 0xF, 0xF), w - 22);
                 r->drawString(l3, false, x + 14, by + 62, 13, tsl::Color(0xB, 0xD, 0xE, 0xF), w - 22);
-            }), 86);
+            }), 82);
         }
 
+        syncMenuLabels();
         m_frame->setContent(list);
         return m_frame;
     }
@@ -5299,23 +6882,12 @@ public:
             tsl::gfx::Renderer::get().requestFullscreenMode(false);
         }
         const bool busy = liveWorkerBusy();
-        if (m_translateBtn) {
-            m_translateBtn->setValue(busy ? L("Durduruluyor...", "Stopping...") : "");
-        }
-        if (m_liveBtn) {
-            m_liveBtn->setValue(busy ? L("Durduruluyor...", "Stopping...") : "");
-        }
-        if (m_modeBtn) {
-            m_modeBtn->setValue(getTranslateModeLabel(g_config.translateMode));
-        }
+        if (m_liveBtn)   m_liveBtn->setValue(busy ? L("Durduruluyor...", "Stopping...") : "");
+        if (m_hotkeyBtn) m_hotkeyBtn->setValue(busy ? L("Durduruluyor...", "Stopping...") : "");
 
         if (m_lastLang != g_config.uiLang) {
             m_lastLang = g_config.uiLang;
-            if (m_translateBtn) m_translateBtn->setLabel(L("Çevir", "Translate"));
-            if (m_liveBtn)      m_liveBtn->setLabel(L("Canlı Çevir", "Live Translate"));
-            if (m_modeBtn)      m_modeBtn->setLabel(L("Çeviri Modu", "Translation Mode"));
-            if (m_helpBtn)      m_helpBtn->setLabel(L("Yardım", "Help"));
-            if (m_settingsBtn)  m_settingsBtn->setLabel(L("Ayarlar", "Settings"));
+            syncMenuLabels();
         }
     }
 
@@ -5329,6 +6901,10 @@ public:
         return false;
     }
 };
+
+static void swapToMainMenu() {
+    tsl::swapTo<TranslateGui>();
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // OVERLAY GİRİŞ NOKTASI
@@ -5361,9 +6937,20 @@ public:
             return;
         }
 
-        // Oyunda A veya B'ye basıldığında (hem Canlı Çeviride hem Normal Çeviride diyalog geçişini anında algıla!)
-        if (keysDown & (HidNpadButton_A | HidNpadButton_B)) {
+        // Oyunda A basıldığında diyalog geçişini anında uyandır; B/L/R/+/- basıldığında eski kutuları 0 ms anında temizle!
+        if (keysDown & HidNpadButton_A) {
             g_liveAdvanceHint.store(true, std::memory_order_release);
+        }
+        if (keysDown & (HidNpadButton_B | HidNpadButton_L | HidNpadButton_R | HidNpadButton_Plus | HidNpadButton_Minus)) {
+            g_liveAdvanceHint.store(true, std::memory_order_release);
+            g_bridgeSceneHint.store(true, std::memory_order_release);
+            // Köprü modunda (hem Anlık hem Tuşla) B/+/- basınca menü/diyalog kapanırken kutuları 0 ms anında kaldır!
+            if (g_liveConfig.bridgeEnabled &&
+                (keysDown & (HidNpadButton_B | HidNpadButton_Plus | HidNpadButton_Minus)) &&
+                hasLiveBoxes()) {
+                clearLiveBoxes();
+                g_bridgeNeedReset.store(true, std::memory_order_release);
+            }
         }
 
         const u64 mask = g_quickHotkeyMask.load(std::memory_order_acquire);
@@ -5451,7 +7038,8 @@ public:
         ScreenshotCapture::init();
         reloadConfigFromDisk();
         loadTranslationCacheFromDisk();
-        DebugLog::log("BOOT", "TranslateNX V2.0.0 acildi | mod=%s ocr=%s tr=%s lang=%s hk=%s",
+        SettingsSync::start([] { return tsl::hlp::isSystemSleeping(); });
+        DebugLog::log("BOOT", "TranslateNX V" TNX_VERSION " acildi | mod=%s ocr=%s tr=%s lang=%s hk=%s",
                       g_config.translateMode.c_str(),
                       g_config.ocrApi == OcrApi::GoogleVision ? "Vision" : "OcrSpace",
                       g_config.translateApi == TranslateApi::DeepL ? "DeepL" :
@@ -5463,8 +7051,10 @@ public:
     void exitServices() override {
         DebugLog::log("EXIT", "TranslateNX overlay kapatiliyor");
         closeLiveWorker();
+        SettingsSync::stop();
         ScreenshotCapture::exit();
         HttpClient::cleanup();
+        DebugLog::flush();
     }
 
     std::unique_ptr<tsl::Gui> loadInitialGui() override {
@@ -5472,11 +7062,15 @@ public:
         ult::useHapticFeedback = false;
         ult::wallpaperData.clear();
         ult::wallpaperData.shrink_to_fit();
+        if (!g_config.setupDone) {
+            return initially<ConnectWizardGui>(false, true);
+        }
         return initially<TranslateGui>();
     }
 };
 
 int main(int argc, char **argv) {
+    reserveFrameArena(); // yığın henüz bomboşken
     ult::useHapticFeedback = false;
     return tsl::loop<TranslateOverlay>(argc, argv);
 }

@@ -1,0 +1,378 @@
+## 1
+Setări
+Aspect
+Ecran complet
+Zonă selectată
+Listă clasică
+Zona ecranului
+Scurtătură
+Limba țintă
+Limba interfeței
+Stilul casetei
+Cinema
+Culoare proprie
+Culoarea casetei
+Culoarea textului
+Opacitate
+Mărimea textului
+Mărimea casetei
+Negru
+Bleumarin
+Gri închis
+Mov închis
+Verde închis
+Alb
+Automat
+Galben
+Albastru
+Verde
+Mic
+Mediu
+Mare
+Compact
+Normal
+Sus
+Pornit
+Oprit
+Propriu
+Conectat
+Gata
+PC / Telefon
+Traducere
+Live
+În așteptare
+Adresă
+Conectarea a eșuat
+Limita zilnică atinsă
+Răspuns gol
+Răspuns neașteptat
+Cheie API nevalidă
+Acces refuzat
+Limita de cereri depășită
+Eroare necunoscută
+Descărcarea a eșuat
+Fișierul descărcat este deteriorat
+Eroare de server
+Text original
+## 2
+Viteza subtitrărilor
+Imediat
+Așteaptă și traduce
+Memoria traducerilor
+Traduce imediat ce apare textul.
+Așteaptă până când textul e complet (recomandat).
+## 3
+Jos
+Stânga
+Dreapta
+Testează
+Resetează
+Cote API rămase
+Lună*
+car.
+cer.
+Zi*
+Se testează...
+Inactiv — fără cotă
+* DeepL este live; celelalte sunt numărate pe acest dispozitiv.
+Activ
+Inactiv
+Schimbă
+Editează
+Alege
+Sursă
+Cloud
+Ține apăsate 2 sau 3 butoane împreună
+Ține ~0,5 s pentru a salva
+Se așteaptă butoanele...
+Conflict cu combinația UltraHand!
+Alege cel puțin 2 butoane
+Apasă doar [B] pentru a anula
+Înregistrează scurtătură proprie
+Actualizează
+Ultima versiune
+Versiunea instalată e mai nouă!
+Nu există încă o versiune mai nouă pe GitHub
+OVL și NRO se vor actualiza automat.
+Se instalează OVL și NRO...
+Se descarcă actualizarea...
+Nu opri consola
+Actualizare finalizată!
+Actualizat
+Eroare la actualizare
+Reinstalează
+Închide și redeschide
+Reîncearcă
+Traducător instant și live pentru jocurile Nintendo Switch
+Ajutor
+Contact și asistență
+Caută dispozitiv
+Ieșire
+Derulează
+Înapoi
+Încă nu există versiune pe GitHub
+Actualizare anulată
+încearcă mai târziu
+## 4
+Cerințe și memorie
+Obligatoriu: Ultrahand > + > System > Overlay Memory = 10 MB
+Lista clasică merge și cu 6 MB de memorie.
+Scurtătură în joc
+Apasă {0} în joc pentru a traduce ecranul pe loc.
+Casetele rămân pe ecran până apeși din nou {0}.
+Dacă ecranul s-a schimbat, aceeași apăsare traduce textul nou.
+Traducere live
+Găsește și traduce singur textul nou cât timp joci.
+În modul live, {0} pune pauză sau continuă.
+Textul deja tradus vine de pe cardul SD, imediat și gratuit.
+Moduri de traducere
+Pune traducerea peste text pe tot ecranul.
+Traduce doar zona pe care o desenezi.
+Panou lateral derulabil care folosește puțină memorie.
+Afișează originalul sus și traducerea dedesubt.
+Comenzile editorului de zonă
+Stick stânga
+Stick dreapta
+Mută
+Mărime
+Atingere
+Desenează
+Salvează
+Conexiune telefon / PC (cea mai rapidă)
+Cea mai bună performanță: telefonul sau PC-ul citește și traduce textul.
+Instalează și pornește TranslateNX pe telefon sau PC, în aceeași rețea.
+Alege Cu PC / Telefon în overlay; dispozitivul e găsit automat.
+Când ești conectat, poți schimba setările overlay-ului și de pe telefon sau PC.
+Limite API gratuite
+1.000 de cereri gratuite pe lună (OCR recomandat).
+500 de cereri gratuite pe zi, fără card.
+DeepL și Google Translate: 500.000 de caractere gratuite pe lună.
+## 5
+Înapoi
+OK
+Desenează propria zonă
+Meniuri, inventar, indicatoare
+6 MB RAM / memorie puțină
+Conectează
+Cum vrei să traduci?
+Poți schimba oricând din meniul Conexiune.
+Cu PC / Telefon
+Recomandat
+Doar Switch (cloud)
+Necesită cheie API
+Rapid, gratuit, fără cheie API.
+Rulează direct pe Switch (Vision / DeepL).
+Caută în rețea
+Caută din nou
+Wi-Fi-ul Switch nu e conectat
+Aplicația PC / Telefon e pornită
+Deschide aplicația Bridge pe PC / Telefon
+Se caută în rețea...
+Găsit
+alege pentru conectare
+Niciun dispozitiv găsit
+același Wi-Fi?
+Folosește modul cloud
+Testează conexiunea
+Niciun dispozitiv asociat
+apasă Caută dispozitiv
+Se conectează singur la aplicația de PC sau telefon pornită.
+Scurtătură proprie
+Înregistrează
+Scurtături predefinite
+Golită!
+intrări
+Comportamentul subtitrărilor
+Golește memoria
+Numele netraduse se setează în aplicația de PC / Telefon.
+Introdu cheile în aplicația TranslateNX (hbmenu).
+Ecranul complet cere Overlay Memory de 10 MB!
+Salvează și traduce
+Salvează zona
+Niciun text pe ecran
+Înapoi la listă
+Ascunde
+Listă
+Detalii
+Joc
+Glisează la stânga
+Conectare la Bridge
+Se traduce...
+Eroare de traducere
+Se citește textul...
+În pauză
+Continuă
+Pauză
+Tradu din nou sau ascunde
+Apasă {0} pentru a traduce
+Avertisment de memorie
+Overlay Memory prea mică!
+Memorie detectată
+Liberă
+Necesar pentru ecran complet
+Cum se rezolvă
+În UltraHand apasă [+] > System > Overlay Memory, setează 10 MB, apoi repornește.
+Treci la Lista clasică (RAM puțin)
+Continuă cu Lista clasică (RAM puțin)
+Neconectat
+Traducere cu scurtătură
+Țintă
+Zonă
+Memorie puțină
+Setează 10 MB în UltraHand pentru ecran complet
+sau folosește Lista clasică.
+Se oprește...
+Captura e goală
+Timp expirat
+imaginea poate fi prea mare
+Serviciu indisponibil
+Niciun text în imagine
+Lipsește cheia API
+Cerere nevalidă
+verifică cheia API
+verifică limba
+API-ul e activat?
+se resetează mâine
+Traducere anulată
+Pereche de limbi neacceptată
+Text prea lung
+Un rând nu a putut fi tradus
+se reîncearcă
+Limita lunară atinsă
+Memorie insuficientă
+setează Overlay Memory la 10 MB
+Bridge
+Bridge nu poate fi accesat
+deschide aplicația de PC / Telefon
+Captura nu a putut fi pregătită
+Serviciul de captură nu e disponibil
+Jocul nu a oferit imagine
+## 6
+NOU
+Salvat prin Wi-Fi!
+API-uri active
+Scanează codul QR sau deschide adresa în același Wi-Fi și introdu codul
+Modificările se aplică imediat pe Switch.
+Închide
+Gol
+Apasă [A] pentru editare
+Limbi
+Dispozitiv
+Limbă
+Verifică conexiunea la internet
+Scanează codul QR pentru toate linkurile
+Filă
+Overlay-ul și aplicația se actualizează împreună; setările și cheile se păstrează.
+## 7
+Gratuit
+Offline
+{0} limbi
+necesită internet
+merge offline
+Recunoaște singur orice scriere
+Cheie API
+Cheie API (gol pentru server local)
+Regiune
+Punct final
+Model (gol: automat)
+Nume păstrate (Link, Zelda...)
+fără cheie
+limitat pe zi
+Traducere live
+Șterge
+Se așteaptă Switch
+Switch conectat
+Copiat
+Traducerile apar aici după ce deschizi TranslateNX pe Switch.
+Setări Switch
+Modificările se aplică imediat pe Switch.
+Overlay-ul nu e conectat acum; modificările se aplică la conectare.
+Deschide overlay-ul TranslateNX pe Switch cât timp rulează aplicația; setările lui vor apărea aici.
+Necesită TranslateNX 2.5.0 sau mai nou pe Switch.
+Limba aplicației
+Limba sistemului
+Nu a putut porni
+Niciun răspuns
+Sold insuficient
+Niciun model potrivit, scrie numele modelului
+Introdu o adresă
+Adresa trebuie să înceapă cu http:// sau https://
+Cheile API nu se trimit prin http:// necriptat; folosește https://
+verifică regiunea
+Portul {0} nu a putut fi deschis
+## 8
+Pune descărcarea pe pauză
+Continuă descărcarea
+Descărcare în pauză
+Se descarcă
+Traducerea offline nu merge pe acest computer
+Până la finalul descărcării se folosește Google
+Modelele de traducere offline se descarcă în fundal ({0} MB, o singură dată). Poți traduce în continuare.
+Model offline gata
+Modelul offline nu a putut fi descărcat
+Se va reîncerca automat.
+Se așteaptă conexiunea
+Citire
+Rețea
+Neinstalat
+Spațiu insuficient pe disc (sunt necesari {0} MB)
+Modelul offline nu e descărcat și nu există conexiune la internet
+Portul {0} este ocupat. TranslateNX poate fi deja deschis: închide cealaltă fereastră și încearcă din nou.
+Mai târziu
+Verifică la deschiderea aplicației
+Noutăți
+Aplicația se va închide și se va redeschide singură.
+Se instalează
+## 9
+Acasă
+Pornește
+Oprește
+Bridge este pornit
+Atinge pentru a porni
+Folosește același Wi-Fi ca Switch
+Permite rularea în fundal
+Permite
+Încă nu există traduceri
+Bridge pornit
+Bridge oprit
+se folosește OCR offline
+se folosește traducerea gratuită
+Pachet lingvistic offline gata
+Se descarcă pachetul lingvistic offline
+Pachetul lingvistic offline nu a putut fi descărcat
+Conectează-te la internet pentru a-l descărca
+Ține Bridge activ cu ecranul stins.
+## 10
+Chei API
+API cloud
+API OCR
+API de traducere
+Subtitrare cinema
+Casetă cu culoare proprie
+Cod
+Editează prin Wi-Fi de pe telefon sau PC
+Deschide
+Introdu codul de 6 cifre afișat pe Switch
+Cod greșit
+Salvată. Scrie pentru a o înlocui sau introdu - pentru a o șterge
+Salvează modificările
+Setări salvate!
+Bridge este opțional: fără el, Switch traduce cu propriile tale chei API.
+Sursa traducerii
+Actualizări
+Verifică
+Se verifică GitHub...
+Versiunea curentă
+Ești la zi!
+Actualizare nouă disponibilă!
+Setările și cheile API se păstrează.
+Actualizează acum
+Anulează
+Versiunea nu are fișiere de descărcat
+Actualizarea nu a putut fi instalată
+## 11
+Ține această aplicație deschisă pe ecran: iPhone o oprește în fundal.
+Traducerea offline necesită iOS 18 sau mai nou.
+Traducerea offline nu este disponibilă pentru această limbă; se folosește cea gratuită.
+Descarcă pachetul de limbă
+Versiunea nouă se instalează la fel ca aceasta.

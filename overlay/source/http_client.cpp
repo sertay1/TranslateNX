@@ -1,5 +1,7 @@
 #include "http_client.hpp"
 #include "debug_log.hpp"
+#include "ca_certs.hpp"
+#include "version.hpp"
 #include <curl/curl.h>
 #include <algorithm>
 #include <cstdio>
@@ -13,6 +15,23 @@
 
 static std::map<std::string, std::string> g_dnsCache;
 static std::mutex g_dnsMutex;
+static u64 g_dnsFailUntilNs = 0;
+
+static std::string hostFromUrl(const std::string& url) {
+    size_t start = url.find("://");
+    if (start == std::string::npos) return {};
+    start += 3;
+    size_t end = url.find('/', start);
+    std::string host = url.substr(start, (end == std::string::npos ? url.size() : end) - start);
+    size_t colon = host.find(':');
+    return (colon == std::string::npos) ? host : host.substr(0, colon);
+}
+
+// Önbellekteki IP artık yanıt vermiyorsa unut -> sonraki istek yeniden çözsün
+static void forgetDns(const std::string& host) {
+    std::lock_guard<std::mutex> lock(g_dnsMutex);
+    g_dnsCache.erase(host);
+}
 static std::atomic<std::atomic<bool>*> g_cancelFlag{nullptr};
 
 static bool checkCancelled() {
@@ -35,18 +54,75 @@ static std::string safeUrlForLog(const std::string& url) {
     return (q != std::string::npos) ? url.substr(0, q) : url;
 }
 
-static void applyTlsPolicy(CURL* curl) {
-    static constexpr const char* kCaPath = "sdmc:/config/translate/cacert.pem";
-    struct stat st{};
-    if (stat(kCaPath, &st) == 0 && st.st_size > 0) {
-        curl_easy_setopt(curl, CURLOPT_CAINFO, kCaPath);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-    } else {
-        // shortcut: devkitPro libcurl 7.69.1 has no default CA bundle on Switch and CFW clocks are often unsynced; enable strict TLS by placing sdmc:/config/translate/cacert.pem
+// ─── TLS sertifika doğrulaması (varsayılan: AÇIK) ─────────────────────────
+static constexpr const char* kCaDir     = "sdmc:/config/translate/ca";
+static constexpr const char* kUserCa    = "sdmc:/config/translate/cacert.pem";
+static constexpr const char* kIniPath   = "sdmc:/config/translate/config.ini";
+static std::atomic<bool>     g_tlsVerify{true};
+static std::atomic<bool>     g_caDirReady{false}; // klasör boş/eksikse curl her bağlantıyı reddeder -> CAPATH verme
+
+// config.ini'de "tls_verify=off" yalnızca bilinçli bir kaçış yoludur; güncelleme indirmelerinde yok sayılır.
+static bool readTlsVerifySetting() {
+    FILE* f = std::fopen(kIniPath, "r");
+    if (!f) return true;
+    char line[512];
+    bool verify = true;
+    while (std::fgets(line, sizeof(line), f)) {
+        if (std::strncmp(line, "tls_verify", 10) != 0) continue;
+        const char* eq = std::strchr(line, '=');
+        if (!eq) continue;
+        ++eq;
+        while (*eq == ' ' || *eq == '\t') ++eq;
+        verify = !(std::strncmp(eq, "off", 3) == 0 || *eq == '0' || std::strncmp(eq, "false", 5) == 0);
+    }
+    std::fclose(f);
+    return verify;
+}
+
+// Gömülü kök sertifikaları SD karta yazar (eksik veya boyutu farklı olanları yeniler)
+static void ensureCaDirectory() {
+    mkdir("sdmc:/config", 0777);
+    mkdir("sdmc:/config/translate", 0777);
+    mkdir(kCaDir, 0777);
+    int ready = 0;
+    for (const auto& ca : kEmbeddedCaCerts) {
+        const std::string path = std::string(kCaDir) + "/" + ca.file;
+        const size_t len = std::strlen(ca.pem);
+        struct stat st{};
+        if (stat(path.c_str(), &st) == 0 && static_cast<size_t>(st.st_size) == len) {
+            ++ready;
+            continue;
+        }
+        FILE* f = std::fopen(path.c_str(), "wb");
+        if (!f) continue;
+        const bool ok = std::fwrite(ca.pem, 1, len, f) == len;
+        std::fclose(f);
+        if (ok) ++ready;
+        else std::remove(path.c_str());
+    }
+    g_caDirReady.store(ready > 0, std::memory_order_release);
+}
+
+static void applyTlsPolicy(CURL* curl, bool forceVerify = false) {
+    if (!forceVerify && !g_tlsVerify.load(std::memory_order_acquire)) {
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        return;
     }
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    if (g_caDirReady.load(std::memory_order_acquire)) curl_easy_setopt(curl, CURLOPT_CAPATH, kCaDir);
+    struct stat st{};
+    if (stat(kUserCa, &st) == 0 && st.st_size > 0) {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, kUserCa);
+    }
+}
+
+static std::string describeCurlError(CURLcode res) {
+    if (res == CURLE_PEER_FAILED_VERIFICATION) {
+        return "Sertifika dogrulanamadi - konsol saatini kontrol edin / certificate check failed - check console clock";
+    }
+    return curl_easy_strerror(res);
 }
 
 // ─── Yardımcı: nothrow libcurl veri callback (OOM'da abort/2168-0001 olmaz!) ─
@@ -67,13 +143,17 @@ static std::string resolveDomainToIp(const std::string& domain) {
         if (it != g_dnsCache.end()) {
             return it->second;
         }
+        // Yakın zamanda başarısız olduysa her istekte yeniden bekleme -> doğrudan sistem çözücüsüne düş
+        if (g_dnsFailUntilNs > armTicksToNs(armGetSystemTick())) return "";
     }
 
-    std::string url = "https://8.8.8.8/resolve?name=" + domain + "&type=A";
+    // Sertifikadaki ad ile eşleşmesi için IP yerine dns.google adıyla bağlan
+    std::string url = "https://dns.google/resolve?name=" + domain + "&type=A";
     NothrowTextBuffer responseBody;
 
     CURLcode res = CURLE_FAILED_INIT;
-    for (int retry = 0; retry < 3 && !checkCancelled(); retry++) {
+    curl_slist* dnsResolve = curl_slist_append(nullptr, "dns.google:443:8.8.8.8,8.8.4.4");
+    for (int retry = 0; retry < 2 && !checkCancelled(); retry++) {
         responseBody.resetKeepCap();
         CURL* curl = curl_easy_init();
         if (!curl) break;
@@ -81,7 +161,9 @@ static std::string resolveDomainToIp(const std::string& domain) {
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeCallback);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_RESOLVE, dnsResolve);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 5L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 3L);
         applyTlsPolicy(curl);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, xferInfoCancelCallback);
@@ -94,10 +176,16 @@ static std::string resolveDomainToIp(const std::string& domain) {
             break;
         }
 
-        sleepInterruptibleMs(800);
+        sleepInterruptibleMs(200);
     }
+    curl_slist_free_all(dnsResolve);
 
     if (res != CURLE_OK || responseBody.empty()) {
+        if (!checkCancelled()) {
+            DebugLog::log("DNS", "%s cozulemedi: %s", domain.c_str(), describeCurlError(res).c_str());
+            std::lock_guard<std::mutex> lock(g_dnsMutex);
+            g_dnsFailUntilNs = armTicksToNs(armGetSystemTick()) + 60'000'000'000ULL;
+        }
         return "";
     }
 
@@ -138,6 +226,7 @@ static void configureCurl(CURL* curl, const std::string& url,
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 6L);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     // 10 MB modda (>= 700 KB boş heap) OCR + Çeviri için 2 eşzamanlı sıcak TLS bağlantısı (-300~700ms!);
     // dar bellekte (6 MB Klasik Liste) otomatik 1 bağlantıya düşer (0 OOM riski).
@@ -162,7 +251,27 @@ static void configureCurl(CURL* curl, const std::string& url,
         domain = url.substr(start, end - start);
     }
 
-    if (!domain.empty() && domain != "8.8.8.8") {
+    // Yerel LAN IP adreslerinde (örn. 192.168.1.25:8765) Google DNS (8.8.8.8) çağırma -> 0ms DNS + internetsiz çalışma!
+    auto isIpv4HostPort = [](const std::string& h) -> bool {
+        if (h.empty()) return false;
+        size_t colon = h.find(':');
+        std::string host = (colon == std::string::npos) ? h : h.substr(0, colon);
+        if (host.empty()) return false;
+        int dots = 0;
+        for (char c : host) {
+            if (c == '.') dots++;
+            else if (c < '0' || c > '9') return false;
+        }
+        return dots == 3;
+    };
+
+    const bool isLanIpv4 = isIpv4HostPort(domain);
+    if (isLanIpv4) {
+        // Yerel LAN köprüsünde yanlış IP / güvenlik duvarı varsa 30 sn donmadan 3 sn'de dön
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 3L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 9L);
+    }
+    if (!domain.empty() && !isLanIpv4) {
         std::string ip = resolveDomainToIp(domain);
         if (!ip.empty()) {
             std::string resolveStr = domain + ":443:" + ip;
@@ -179,6 +288,29 @@ static void configureCurl(CURL* curl, const std::string& url,
     if (headerList) {
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
     }
+}
+
+// Yeniden denemenin TEK yeri burasıdır: yalnızca bağlantı kopması/kurulamamasında bir kez.
+// Zaman aşımında yeniden DENENMEZ (15 sn'lik beklemeyi ikiye katlar ve OCR kotasını iki kez harcar).
+static bool isRetryableCurl(CURLcode res) {
+    return res == CURLE_GOT_NOTHING || res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR ||
+           res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST || res == CURLE_SSL_CONNECT_ERROR;
+}
+
+template <typename Rewind>
+static CURLcode performWithRetry(CURL* curl, const std::string& url, NothrowTextBuffer& body, Rewind rewind) {
+    CURLcode res = CURLE_ABORTED_BY_CALLBACK;
+    for (int attempt = 0; attempt < 2 && !checkCancelled(); ++attempt) {
+        if (attempt > 0) curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L); // bayat keep-alive yerine yeni bağlantı
+        rewind();
+        body.resetKeepCap();
+        res = curl_easy_perform(curl);
+        if (res == CURLE_OK || body.oom || checkCancelled()) break;
+        if (res == CURLE_COULDNT_CONNECT || res == CURLE_OPERATION_TIMEDOUT) forgetDns(hostFromUrl(url));
+        if (!isRetryableCurl(res)) break;
+        if (attempt == 0) sleepInterruptibleMs(100);
+    }
+    return res;
 }
 
 static CURL* g_curl = nullptr;
@@ -204,7 +336,7 @@ static void finalizeHttpResponse(CURL* curl, CURLcode res, const char* method,
         resp.errorStr = "Yanit cok buyuk / RAM yetersiz";
         DebugLog::log("HTTP", "%s %s -> OOM (yanit tamponu doldu)", method, safeUrlForLog(url).c_str());
     } else {
-        resp.errorStr = curl_easy_strerror(res);
+        resp.errorStr = describeCurlError(res);
         if (!checkCancelled()) {
             DebugLog::log("HTTP", "%s %s -> curl err %d (%s)",
                           method, safeUrlForLog(url).c_str(), static_cast<int>(res), resp.errorStr.c_str());
@@ -215,7 +347,22 @@ static void finalizeHttpResponse(CURL* curl, CURLcode res, const char* method,
 namespace HttpClient {
 
 void init() {
-    socketInitializeDefault();
+    // libnx varsayılanı bu iş için ayrılan belleği 2256 KB yapar; overlay'in 10 MB'ında çok büyük.
+    // Aynı anda en çok birkaç bağlantı var: 488 KB yeter (gönderme penceresi 128 KB, bir kare 100-300 KB).
+    static constexpr SocketInitConfig kSockets = {
+        .tcp_tx_buf_size     = 32 * 1024,
+        .tcp_rx_buf_size     = 32 * 1024,
+        .tcp_tx_buf_max_size = 128 * 1024,
+        .tcp_rx_buf_max_size = 64 * 1024,
+        .udp_tx_buf_size     = 0x2400,
+        .udp_rx_buf_size     = 0xA500,
+        .sb_efficiency       = 2,
+        .num_bsd_sessions    = 3,
+        .bsd_service_type    = BsdServiceType_User,
+    };
+    if (R_FAILED(socketInitialize(&kSockets))) socketInitializeDefault();
+    ensureCaDirectory();
+    g_tlsVerify.store(readTlsVerifySetting(), std::memory_order_release);
     curl_global_init(CURL_GLOBAL_ALL);
     std::lock_guard<std::mutex> lk(g_curlMutex);
     g_curl = curl_easy_init();
@@ -304,22 +451,7 @@ HttpResponse postRaw(const std::string& url,
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, data);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(dataLen));
 
-    CURLcode res = CURLE_ABORTED_BY_CALLBACK;
-    int retries = 1;
-    while (retries >= 0 && !checkCancelled()) {
-        if (retries == 0) {
-            // Bayat Keep-Alive düşüşünde yeni bağlantı aç ve sıcak havuzda tut!
-            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
-        }
-        resp.body.resetKeepCap();
-        res = curl_easy_perform(curl);
-        if (res == CURLE_OK || resp.body.oom || checkCancelled()) break;
-        if (retries > 0) {
-            const bool staleConn = (res == CURLE_GOT_NOTHING || res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR);
-            sleepInterruptibleMs(staleConn ? 50 : 250);
-        }
-        retries--;
-    }
+    CURLcode res = performWithRetry(curl, url, resp.body, [] {});
 
     finalizeHttpResponse(curl, res, "POST", url, resp);
 
@@ -433,22 +565,7 @@ HttpResponse postBase64JsonStream(const std::string& url,
     curl_easy_setopt(curl, CURLOPT_SEEKDATA, &ctx);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(ctx.totalLen));
 
-    CURLcode res = CURLE_ABORTED_BY_CALLBACK;
-    int retries = 1;
-    while (retries >= 0 && !checkCancelled()) {
-        if (retries == 0) {
-            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
-        }
-        ctx.pos = 0;
-        resp.body.resetKeepCap();
-        res = curl_easy_perform(curl);
-        if (res == CURLE_OK || resp.body.oom || checkCancelled()) break;
-        if (retries > 0) {
-            const bool staleConn = (res == CURLE_GOT_NOTHING || res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR);
-            sleepInterruptibleMs(staleConn ? 50 : 250);
-        }
-        retries--;
-    }
+    CURLcode res = performWithRetry(curl, url, resp.body, [&] { ctx.pos = 0; });
 
     finalizeHttpResponse(curl, res, "POST", url, resp);
 
@@ -478,40 +595,9 @@ HttpResponse get(const std::string& url,
     curl_slist* resolveList = nullptr;
     configureCurl(curl, url, headers, resp.body, headerList, resolveList);
 
-    CURLcode res = CURLE_ABORTED_BY_CALLBACK;
-    int retries = 1;
-    while (retries >= 0 && !checkCancelled()) {
-        if (retries == 0) {
-            // Bayat Keep-Alive düşüşünde yeni bağlantı aç ve sıcak havuzda tut!
-            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
-        }
-        resp.body.resetKeepCap();
-        res = curl_easy_perform(curl);
-        if (res == CURLE_OK || resp.body.oom || checkCancelled()) break;
-        if (retries > 0) {
-            const bool staleConn = (res == CURLE_GOT_NOTHING || res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR);
-            sleepInterruptibleMs(staleConn ? 50 : 250);
-        }
-        retries--;
-    }
+    CURLcode res = performWithRetry(curl, url, resp.body, [] {});
 
-    if (res == CURLE_OK) {
-        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &resp.statusCode);
-        if (resp.statusCode != 200) {
-            DebugLog::log("HTTP", "GET %s -> HTTP %ld (rx=%zuB)",
-                          safeUrlForLog(url).c_str(), resp.statusCode, resp.body.size());
-        }
-    } else if (resp.body.oom) {
-        resp.body.clear();
-        resp.errorStr = "Yanit cok buyuk / RAM yetersiz";
-        DebugLog::log("HTTP", "GET %s -> OOM (yanit tamponu doldu)", safeUrlForLog(url).c_str());
-    } else {
-        resp.errorStr = curl_easy_strerror(res);
-        if (!checkCancelled()) {
-            DebugLog::log("HTTP", "GET %s -> curl err %d (%s)",
-                          safeUrlForLog(url).c_str(), static_cast<int>(res), resp.errorStr.c_str());
-        }
-    }
+    finalizeHttpResponse(curl, res, "GET", url, resp);
 
     if (headerList) curl_slist_free_all(headerList);
     if (resolveList) curl_slist_free_all(resolveList);
@@ -590,22 +676,7 @@ HttpResponse postMultipart(const std::string& url,
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_MIMEPOST, form);
 
-    CURLcode res = CURLE_ABORTED_BY_CALLBACK;
-    int retries = 1;
-    while (retries >= 0 && !checkCancelled()) {
-        if (retries == 0) {
-            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
-        }
-        memCtx.pos = 0;
-        resp.body.resetKeepCap();
-        res = curl_easy_perform(curl);
-        if (res == CURLE_OK || resp.body.oom || checkCancelled()) break;
-        if (retries > 0) {
-            const bool staleConn = (res == CURLE_GOT_NOTHING || res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR);
-            sleepInterruptibleMs(staleConn ? 50 : 250);
-        }
-        retries--;
-    }
+    CURLcode res = performWithRetry(curl, url, resp.body, [&] { memCtx.pos = 0; });
 
     finalizeHttpResponse(curl, res, "POST", url, resp);
 
@@ -688,8 +759,8 @@ bool downloadToFile(const std::string& url,
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
         curl_easy_setopt(curl, CURLOPT_MAXCONNECTS, 1L);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-        applyTlsPolicy(curl);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "TranslateNX/2.0.0");
+        applyTlsPolicy(curl, true); // çalıştırılabilir dosya iniyor: doğrulama hiçbir ayarla kapatılamaz
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, TNX_USER_AGENT);
 
         std::string domain;
         size_t start = curUrl.find("://");
@@ -701,7 +772,7 @@ bool downloadToFile(const std::string& url,
             size_t colon = domain.find(':');
             if (colon != std::string::npos) domain = domain.substr(0, colon);
         }
-        if (!domain.empty() && domain != "8.8.8.8") {
+        if (!domain.empty()) {
             std::string ip = resolveDomainToIp(domain);
             if (!ip.empty()) {
                 std::string resolveStr = domain + ":443:" + ip;
@@ -736,7 +807,7 @@ bool downloadToFile(const std::string& url,
         }
         if (res != CURLE_OK) {
             std::remove(destPath.c_str());
-            outErr = ctx.writeError ? "SD kart yazma hatası" : curl_easy_strerror(res);
+            outErr = ctx.writeError ? "SD kart yazma hatası" : describeCurlError(res);
             return false;
         }
         if ((statusCode == 301 || statusCode == 302 || statusCode == 303 ||

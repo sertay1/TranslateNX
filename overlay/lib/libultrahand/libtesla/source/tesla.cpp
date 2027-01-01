@@ -554,6 +554,8 @@ namespace gfx {
                 text = originalString;
             }
         }
+        // TranslateNX: birleşik harflerin genişliği ancak sıralandıktan sonra bellidir
+        if (RtlShaper::needsEngine(text)) text = RtlShaper::shapeLineForDisplay(text);
         
         // CRITICAL: Use the same data types as drawString
         s32 maxWidth = 0;
@@ -563,6 +565,7 @@ namespace gfx {
         
         // Convert fontSize to u32 to match drawString behavior
         const u32 fontSizeInt = static_cast<u32>(fontSize);
+        const bool own = Renderer::ownAlphabet(text);
         
         auto itStrEnd = text.cend();
         auto itStr = text.cbegin();
@@ -596,7 +599,7 @@ namespace gfx {
             }
             
             // Use u32 fontSize to match drawString - now thread-safe
-            std::shared_ptr<FontManager::Glyph> glyph = FontManager::getOrCreateGlyph(currCharacter, monospace, fontSizeInt);
+            std::shared_ptr<FontManager::Glyph> glyph = FontManager::getOrCreateGlyph(FontManager::tagged(currCharacter, own), monospace, fontSizeInt);
             if (!glyph) continue;
             
             // CRITICAL: Use the same calculation as drawString
@@ -943,22 +946,39 @@ std::vector<std::string> wrapText(
     // that diverges significantly from this simpler version.
     auto splitLongWord = [&](std::string::const_iterator begin,
                               std::string::const_iterator end) {
+        const auto codepointAt = [&](std::string::const_iterator p, u32& cp) -> ssize_t {
+            cp = 0;
+            return p != end ? decode_utf8(&cp, reinterpret_cast<const u8*>(&(*p))) : 0;
+        };
         auto it = begin;
         while (it != end) {
-            u32 cp;
-            const ssize_t cw = decode_utf8(&cp, reinterpret_cast<const u8*>(&(*it)));
+            u32 cp, first;
+            ssize_t cw = codepointAt(it, cp);
             if (cw <= 0) break;
-            const std::string charStr(it, it + cw);
+            first = cp;
+            // Birlikte kalması gereken harfler (hece, işaretler) tek parça olarak denenir
+            auto stop = it + cw;
+            while (stop != end) {
+                u32 following, afterThat;
+                const ssize_t fw = codepointAt(stop, following);
+                if (fw <= 0) break;
+                codepointAt(stop + fw, afterThat);
+                if (!RtlShaper::staysWithPrevious(cp, following, afterThat)) break;
+                cp = following;
+                stop += fw;
+            }
+            const std::string charStr(it, stop);
+            // Boşluksuz yazılan dillere (Tayca, Kmerce...) ve Arapçaya tire konmaz
             if (tsl::gfx::calculateStringWidth(currentLine + charStr, fontSize, false) > currentMaxWidth()
                 && !currentLine.empty()) {
-                const bool moreRemain = (it + cw) != end;
-                pushLine(moreRemain ? currentLine + '-' : currentLine);
+                const bool hyphenate = stop != end && first < 0x0530;
+                pushLine(hyphenate ? currentLine + '-' : currentLine);
                 currentLine = charStr;
                 firstLine   = false;
             } else {
                 currentLine += charStr;
             }
-            it += cw;
+            it = stop;
         }
     };
 

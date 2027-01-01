@@ -1,7 +1,9 @@
 #include "translate.hpp"
 #include "http_client.hpp"
 #include "usage_tracker.hpp"
+#include "text_utils.hpp"
 #include <switch.h>
+#include <algorithm>
 #include <cstring>
 #include <cJSON.h>
 
@@ -23,13 +25,19 @@ static std::string urlEncode(const std::string& s) {
 }
 
 static bool isRetryableHttpStatus(long code) {
-    return code == 0 || code == 408 || code == 500 || code == 502 || code == 503 || code == 504;
+    // code == 0 (bağlantı hatası) burada YOK: onu http_client zaten bir kez yeniden dener
+    return code == 408 || code == 500 || code == 502 || code == 503 || code == 504;
 }
 
 static void sleepRetryInterruptibleMs(u64 ms) {
     for (u64 elapsed = 0; elapsed < ms && !HttpClient::isCancelled(); elapsed += 50) {
         svcSleepThread(50'000'000ULL);
     }
+}
+
+// Beklenirse düzelebilecek hata mı? (yanlış anahtar / dolan kota gibi kalıcı hatalarda OCR'ı boşuna tekrarlamamak için)
+static bool isTransientFailure(const HttpResponse& r) {
+    return r.statusCode == 0 || r.statusCode == 429 || r.statusCode == 529 || isRetryableHttpStatus(r.statusCode);
 }
 
 static std::string normalizeLowerLang(const std::string& lang) {
@@ -67,6 +75,8 @@ static std::string normalizeDeepLTarget(const std::string& lang) {
 
 namespace Translate {
 
+using namespace TextUtils;
+
 bool isDeepLFreeKey(const std::string& apiKey) {
     if (apiKey.size() < 3) return true;
     const size_t n = apiKey.size();
@@ -75,87 +85,102 @@ bool isDeepLFreeKey(const std::string& apiKey) {
            (apiKey[n - 1] == 'x' || apiKey[n - 1] == 'X');
 }
 
-static std::string trimEdges(const std::string& s) {
-    size_t a = 0;
-    while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
-    size_t b = s.size();
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
-    return s.substr(a, b - a);
+enum class MyMemoryStatus { Ok, SameLanguage, Quota, BadLanguage, TooLong, Empty };
+
+static MyMemoryStatus parseMyMemory(const char* json, std::string& outText) {
+    outText.clear();
+    int status = 200;
+    bool quotaFinished = false;
+    if (cJSON* root = cJSON_Parse(json)) {
+        cJSON* st = cJSON_GetObjectItem(root, "responseStatus");
+        if (cJSON_IsNumber(st)) status = st->valueint;
+        else if (cJSON_IsString(st) && st->valuestring) status = std::atoi(st->valuestring); // hatalarda metin gelebiliyor
+        quotaFinished = cJSON_IsTrue(cJSON_GetObjectItem(root, "quotaFinished"));
+        cJSON* data = cJSON_GetObjectItem(root, "responseData");
+        cJSON* tr = data ? cJSON_GetObjectItem(data, "translatedText") : nullptr;
+        if (cJSON_IsString(tr) && tr->valuestring) outText = tr->valuestring;
+        cJSON_Delete(root);
+    }
+    auto has = [&](const char* k) { return outText.find(k) != std::string::npos; };
+    if (quotaFinished || status == 429 || has("MYMEMORY WARNING") || has("YOU USED ALL AVAILABLE")) return MyMemoryStatus::Quota;
+    if (has("PLEASE SELECT TWO DISTINCT LANGUAGES")) return MyMemoryStatus::SameLanguage;
+    if (has("QUERY LENGTH LIMIT")) return MyMemoryStatus::TooLong;
+    if (status == 403 || has("IS AN INVALID TARGET LANGUAGE") || has("INVALID LANGUAGE PAIR")) return MyMemoryStatus::BadLanguage;
+    if (outText.empty() || status >= 400) return MyMemoryStatus::Empty;
+    outText = decodeHtmlEntities(trimEdges(outText));
+    return MyMemoryStatus::Ok;
 }
 
-static std::vector<std::string> splitByMarker(const std::string& text, const std::string& delim) {
-    std::vector<std::string> out;
-    size_t start = 0;
-    while (true) {
-        size_t p = text.find(delim, start);
-        if (p == std::string::npos) {
-            out.push_back(trimEdges(text.substr(start)));
-            break;
-        }
-        out.push_back(trimEdges(text.substr(start, p - start)));
-        start = p + delim.size();
+static HttpResponse requestMyMemory(const std::string& text, const std::string& lang) {
+    const std::string url = "https://api.mymemory.translated.net/get?q=" + urlEncode(text) +
+                            "&langpair=Autodetect|" + lang;
+    HttpResponse resp = HttpClient::get(url);
+    if (!resp.ok() && isRetryableHttpStatus(resp.statusCode) && !HttpClient::isCancelled()) {
+        sleepRetryInterruptibleMs(600);
+        resp = HttpClient::get(url);
     }
-    return out;
+    return resp;
 }
 
 TranslateResult runMyMemory(const std::vector<std::string>& lines, const std::string& targetLang) {
     TranslateResult result;
     if (lines.empty()) {
         result.errorMsgTR = "Çeviri: OCR'dan metin gelmedi";
-        result.errorMsgEN = "Translation: No text from OCR";
+        result.errorMsgEN = "Translation: No text found in image";
         return result;
     }
 
     const std::string normLang = normalizeLowerLang(targetLang);
     result.translatedLines.resize(lines.size());
 
-    // 500 karakter sınırına göre güvenli gruplara böl (alt satırları kesmez, satır kaymasını önler!)
+    // Satırları 440 baytlık parçalara ayır (kısa satır = tek parça), sonra parçaları isteklere grupla
+    struct Piece { size_t line; std::string text; };
+    std::vector<Piece> pieces;
+    pieces.reserve(lines.size());
+    for (size_t i = 0; i < lines.size(); ++i) {
+        for (auto& t : splitForByteLimit(lines[i], 440)) pieces.push_back({i, std::move(t)});
+    }
+
+    auto appendPiece = [&](const Piece& p, const std::string& tr) {
+        std::string& dst = result.translatedLines[p.line];
+        if (!dst.empty() && !tr.empty()) dst += ' ';
+        dst += tr;
+    };
+    auto quotaError = [&]() {
+        UsageTracker::markMyMemoryExhausted();
+        result.errorMsgTR = "MyMemory: Günlük ücretsiz kota doldu — yarın yenilenir veya DeepL/Google kullanın";
+        result.errorMsgEN = "MyMemory: Daily limit reached — resets tomorrow";
+    };
+
     const std::string sep = " ||| ";
     size_t idx = 0;
-    while (idx < lines.size()) {
+    while (idx < pieces.size()) {
         if (HttpClient::isCancelled()) {
             result.errorMsgTR = "Çeviri iptal edildi";
             result.errorMsgEN = "Translation cancelled";
             return result;
         }
 
-        size_t batchStart = idx;
+        const size_t batchStart = idx;
         std::string batchText;
-        while (idx < lines.size()) {
-            std::string item = lines[idx];
-            if (item.size() > 440) item = item.substr(0, 440);
-            size_t addLen = (batchText.empty() ? 0 : sep.size()) + item.size();
-            if (!batchText.empty() && batchText.size() + addLen > 450) break;
+        while (idx < pieces.size()) {
+            const std::string& item = pieces[idx].text;
+            if (!batchText.empty() && batchText.size() + sep.size() + item.size() > 450) break;
             if (!batchText.empty()) batchText += sep;
             batchText += item;
             ++idx;
         }
         const size_t batchCount = idx - batchStart;
 
-        std::string url = "https://api.mymemory.translated.net/get?q=" +
-                          urlEncode(batchText) +
-                          "&langpair=Autodetect|" + normLang;
-
-        HttpResponse resp;
-        for (int retry = 0; retry < 2; retry++) {
-            resp = HttpClient::get(url);
-            if (resp.ok() || resp.body.oom || HttpClient::isCancelled() || !isRetryableHttpStatus(resp.statusCode)) {
-                break;
-            }
-            if (retry + 1 < 2) sleepRetryInterruptibleMs(600);
-        }
-
+        HttpResponse resp = requestMyMemory(batchText, normLang);
         if (!resp.ok()) {
+            result.transient = isTransientFailure(resp);
             if (resp.statusCode == 0) {
                 result.errorMsgTR = "MyMemory: Bağlantı kurulamadı — " + resp.errorStr;
                 result.errorMsgEN = "MyMemory: Could not connect — " + resp.errorStr;
             } else if (resp.statusCode == 429) {
-                UsageTracker::markMyMemoryExhausted();
-                result.errorMsgTR = "MyMemory: Günlük ücretsiz kota doldu (HTTP 429)";
-                result.errorMsgEN = "MyMemory: Daily free quota reached (HTTP 429)";
-            } else if (resp.statusCode == 503) {
-                result.errorMsgTR = "MyMemory: Servis geçici olarak kullanılamıyor (HTTP 503)";
-                result.errorMsgEN = "MyMemory: Service unavailable (HTTP 503)";
+                result.transient = false;
+                quotaError();
             } else {
                 result.errorMsgTR = "MyMemory: HTTP " + std::to_string(resp.statusCode);
                 result.errorMsgEN = "MyMemory: HTTP " + std::to_string(resp.statusCode);
@@ -164,73 +189,59 @@ TranslateResult runMyMemory(const std::vector<std::string>& lines, const std::st
         }
 
         std::string batchOut;
-        int respStatus = 200;
-        bool quotaFinished = false;
-        cJSON* root = cJSON_Parse(resp.body.c_str());
-        if (root) {
-            cJSON* stNode = cJSON_GetObjectItem(root, "responseStatus");
-            if (stNode && cJSON_IsNumber(stNode)) respStatus = stNode->valueint;
-            cJSON* qfNode = cJSON_GetObjectItem(root, "quotaFinished");
-            if (qfNode && cJSON_IsTrue(qfNode)) quotaFinished = true;
-            cJSON* respData = cJSON_GetObjectItem(root, "responseData");
-            if (respData) {
-                cJSON* translated = cJSON_GetObjectItem(respData, "translatedText");
-                if (translated && cJSON_IsString(translated) && translated->valuestring) {
-                    batchOut = translated->valuestring;
-                }
-            }
-            cJSON_Delete(root);
-        }
-
-        if (batchOut.empty()) {
-            if (quotaFinished) UsageTracker::markMyMemoryExhausted();
-            result.errorMsgTR = "MyMemory: Boş yanıt döndü — API sınırı aşıldı olabilir";
-            result.errorMsgEN = "MyMemory: Empty response — API limit might be reached";
-            return result;
-        }
-        if (quotaFinished || respStatus == 429 || respStatus == 403 ||
-            batchOut.find("MYMEMORY WARNING") != std::string::npos ||
-            batchOut.find("YOU USED ALL AVAILABLE") != std::string::npos) {
-            UsageTracker::markMyMemoryExhausted();
-            result.errorMsgTR = "MyMemory: Günlük ücretsiz kota doldu — yarın yenilenir veya DeepL/Google kullanın";
-            result.errorMsgEN = "MyMemory: Daily free quota reached — resets tomorrow or use DeepL/Google";
-            return result;
-        }
-        if (batchOut.find("QUERY LENGTH") != std::string::npos) {
-            result.errorMsgTR = "MyMemory: Metin çok uzun (500 karakter sınırı)";
-            result.errorMsgEN = "MyMemory: Text too long (500 char limit)";
-            return result;
+        switch (parseMyMemory(resp.body.c_str(), batchOut)) {
+            case MyMemoryStatus::Quota:
+                quotaError();
+                return result;
+            case MyMemoryStatus::SameLanguage:
+                // Metin zaten hedef dilde -> olduğu gibi bırak (kota hatası DEĞİL)
+                for (size_t k = 0; k < batchCount; ++k) appendPiece(pieces[batchStart + k], pieces[batchStart + k].text);
+                continue;
+            case MyMemoryStatus::BadLanguage:
+                result.errorMsgTR = "MyMemory: Bu dil çifti desteklenmiyor";
+                result.errorMsgEN = "MyMemory: Unsupported language pair";
+                return result;
+            case MyMemoryStatus::TooLong:
+                result.errorMsgTR = "MyMemory: Metin çok uzun (500 karakter sınırı)";
+                result.errorMsgEN = "MyMemory: Text too long";
+                return result;
+            case MyMemoryStatus::Empty:
+                result.transient = true;
+                result.errorMsgTR = "MyMemory: Boş yanıt döndü";
+                result.errorMsgEN = "MyMemory: Empty response";
+                return result;
+            case MyMemoryStatus::Ok:
+                break;
         }
         UsageTracker::addMyMemoryChars(countUtf8Chars(batchText));
 
         if (batchCount == 1) {
-            result.translatedLines[batchStart] = trimEdges(batchOut);
-        } else {
-            // Sadece kesin ||| ayırıcısı birebir tutuyorsa toplu eşle; aksi halde satır kaymasını önlemek için tek tek çevir!
-            auto parts = splitByMarker(batchOut, "|||");
-            if (parts.size() == batchCount) {
-                for (size_t k = 0; k < batchCount; ++k) {
-                    result.translatedLines[batchStart + k] = std::move(parts[k]);
-                }
+            appendPiece(pieces[batchStart], batchOut);
+            continue;
+        }
+        // Ayırıcı birebir korunduysa toplu eşle; aksi halde satır kaymasını önlemek için tek tek çevir
+        auto parts = splitByMarker(batchOut, "|||");
+        if (parts.size() == batchCount) {
+            for (size_t k = 0; k < batchCount; ++k) appendPiece(pieces[batchStart + k], parts[k]);
+            continue;
+        }
+        for (size_t k = 0; k < batchCount && !HttpClient::isCancelled(); ++k) {
+            const Piece& p = pieces[batchStart + k];
+            HttpResponse sr = requestMyMemory(p.text, normLang);
+            std::string st;
+            const MyMemoryStatus code = sr.ok() ? parseMyMemory(sr.body.c_str(), st) : MyMemoryStatus::Empty;
+            if (code == MyMemoryStatus::Quota) { quotaError(); return result; }
+            if (code == MyMemoryStatus::Ok) {
+                UsageTracker::addMyMemoryChars(countUtf8Chars(p.text));
+                appendPiece(p, st);
+            } else if (code == MyMemoryStatus::SameLanguage) {
+                appendPiece(p, p.text);
             } else {
-                for (size_t k = 0; k < batchCount && !HttpClient::isCancelled(); ++k) {
-                    std::string single = lines[batchStart + k];
-                    if (single.size() > 440) single = single.substr(0, 440);
-                    std::string sUrl = "https://api.mymemory.translated.net/get?q=" +
-                                       urlEncode(single) + "&langpair=Autodetect|" + normLang;
-                    auto sr = HttpClient::get(sUrl);
-                    std::string st;
-                    if (sr.ok()) {
-                        cJSON* r2 = cJSON_Parse(sr.body.c_str());
-                        if (r2) {
-                            cJSON* rd = cJSON_GetObjectItem(r2, "responseData");
-                            cJSON* tr = rd ? cJSON_GetObjectItem(rd, "translatedText") : nullptr;
-                            if (tr && cJSON_IsString(tr) && tr->valuestring) st = trimEdges(tr->valuestring);
-                            cJSON_Delete(r2);
-                        }
-                    }
-                    result.translatedLines[batchStart + k] = st.empty() ? lines[batchStart + k] : st;
-                }
+                // Yarım/çevrilmemiş metni "çeviri" diye döndürme: önbelleğe girer ve hep öyle kalır
+                result.transient = true;
+                result.errorMsgTR = "MyMemory: Satır çevrilemedi, yeniden denenecek";
+                result.errorMsgEN = "MyMemory: A line could not be translated — retrying";
+                return result;
             }
         }
     }
@@ -248,7 +259,7 @@ TranslateResult runDeepL(const std::vector<std::string>& lines,
     TranslateResult result;
     if (lines.empty() || apiKey.empty()) {
         result.errorMsgTR = "DeepL: API key girilmemiş";
-        result.errorMsgEN = "DeepL: API key not provided";
+        result.errorMsgEN = "DeepL: API key missing";
         return result;
     }
 
@@ -285,25 +296,26 @@ TranslateResult runDeepL(const std::vector<std::string>& lines,
         }
 
         if (!resp.ok()) {
+            result.transient = isTransientFailure(resp);
             if (resp.statusCode == 0) {
                 result.errorMsgTR = "DeepL: Bağlantı kurulamadı — " + resp.errorStr;
                 result.errorMsgEN = "DeepL: Could not connect — " + resp.errorStr;
             } else if (resp.statusCode == 400) {
                 result.errorMsgTR = "DeepL: Geçersiz istek (HTTP 400) — dil kodu yanlış olabilir";
-                result.errorMsgEN = "DeepL: Invalid request (HTTP 400) — language code might be wrong";
+                result.errorMsgEN = "DeepL: Invalid request (HTTP 400) — check the language";
             } else if (resp.statusCode == 403) {
                 result.errorMsgTR = "DeepL: Geçersiz API key (HTTP 403) — ücretsiz key mi, yoksa PRO mu?";
-                result.errorMsgEN = "DeepL: Invalid API key (HTTP 403) — is it free key or PRO?";
+                result.errorMsgEN = "DeepL: Invalid API key (HTTP 403)";
             } else if (resp.statusCode == 413) {
                 result.errorMsgTR = "DeepL: Metin çok büyük (HTTP 413) — daha az metin gönderin";
-                result.errorMsgEN = "DeepL: Text too large (HTTP 413) — send less text";
+                result.errorMsgEN = "DeepL: Text too long (HTTP 413)";
             } else if (resp.statusCode == 429) {
                 result.errorMsgTR = "DeepL: İstek oran sınırı aşıldı (HTTP 429) — biraz bekleyip tekrar deneyin";
-                result.errorMsgEN = "DeepL: Rate limit exceeded (HTTP 429) — wait and try again";
+                result.errorMsgEN = "DeepL: Request limit exceeded (HTTP 429) — try again later";
             } else if (resp.statusCode == 456) {
                 UsageTracker::markDeepLExhausted();
                 result.errorMsgTR = "DeepL: Aylık karakter kotası doldu (HTTP 456) — plan yenileme tarihinizi kontrol edin";
-                result.errorMsgEN = "DeepL: Monthly quota reached (HTTP 456) — check your plan renewal date";
+                result.errorMsgEN = "DeepL: Monthly limit reached (HTTP 456)";
             } else if (resp.statusCode == 500) {
                 result.errorMsgTR = "DeepL: Sunucu hatası (HTTP 500) — daha sonra tekrar deneyin";
                 result.errorMsgEN = "DeepL: Server error (HTTP 500) — try again later";
@@ -312,7 +324,7 @@ TranslateResult runDeepL(const std::vector<std::string>& lines,
                 result.errorMsgEN = "DeepL: Service unavailable (HTTP 503) — try again later";
             } else if (resp.statusCode == 529) {
                 result.errorMsgTR = "DeepL: Sunucu aşırı yüklendi (HTTP 529) — dakika sonra tekrar deneyin";
-                result.errorMsgEN = "DeepL: Server overloaded (HTTP 529) — try again in a minute";
+                result.errorMsgEN = "DeepL: Server error (HTTP 529) — try again later";
             } else {
                 result.errorMsgTR = "DeepL: HTTP " + std::to_string(resp.statusCode);
                 result.errorMsgEN = "DeepL: HTTP " + std::to_string(resp.statusCode);
@@ -339,11 +351,13 @@ TranslateResult runDeepL(const std::vector<std::string>& lines,
             }
             cJSON_Delete(root);
         }
+        result.translatedLines.resize(end); // eksik/bozuk paket sonraki paketin satırlarını kaydırmasın
     }
 
-    if (result.translatedLines.empty()) {
+    if (std::all_of(result.translatedLines.begin(), result.translatedLines.end(),
+                    [](const std::string& l) { return l.empty(); })) {
         result.errorMsgTR = "DeepL: Boş yanıt döndü — API key doğru mu?";
-        result.errorMsgEN = "DeepL: Empty response — check your API key";
+        result.errorMsgEN = "DeepL: Empty response";
         return result;
     }
 
@@ -358,12 +372,12 @@ TranslateResult runGoogleCloud(const std::vector<std::string>& lines, const std:
     TranslateResult result;
     if (apiKey.empty()) {
         result.errorMsgTR = "Google Cloud Translate: API key girilmemiş";
-        result.errorMsgEN = "Google Cloud Translate: API key is missing";
+        result.errorMsgEN = "Google Cloud Translate: API key missing";
         return result;
     }
     if (lines.empty()) {
         result.errorMsgTR = "Google Cloud Translate: Çevrilecek metin yok";
-        result.errorMsgEN = "Google Cloud Translate: No text to translate";
+        result.errorMsgEN = "Google Cloud Translate: No text found in image";
         return result;
     }
 
@@ -387,7 +401,7 @@ TranslateResult runGoogleCloud(const std::vector<std::string>& lines, const std:
     cJSON_Delete(root);
     if (!jsonStr) {
         result.errorMsgTR = "Google Cloud Translate: RAM yetersiz (JSON)";
-        result.errorMsgEN = "Google Cloud Translate: Low RAM (JSON)";
+        result.errorMsgEN = "Google Cloud Translate: Not enough memory";
         return result;
     }
 
@@ -406,25 +420,26 @@ TranslateResult runGoogleCloud(const std::vector<std::string>& lines, const std:
     }
     free(jsonStr);
     if (!resp.ok()) {
+        result.transient = isTransientFailure(resp);
         if (resp.statusCode == 0) {
             result.errorMsgTR = "Google Cloud Translate: Bağlantı kurulamadı — " + resp.errorStr;
             result.errorMsgEN = "Google Cloud Translate: Could not connect — " + resp.errorStr;
         } else if (resp.statusCode == 400) {
             result.errorMsgTR = "Google Cloud Translate: Geçersiz istek (HTTP 400) — dil kodu yanlış olabilir";
-            result.errorMsgEN = "Google Cloud Translate: Invalid request (HTTP 400) — check language code";
+            result.errorMsgEN = "Google Cloud Translate: Invalid request (HTTP 400) — check the language";
         } else if (resp.statusCode == 401) {
             result.errorMsgTR = "Google Cloud Translate: Kimlik doğrulama hatası (HTTP 401) — API key geçersiz";
-            result.errorMsgEN = "Google Cloud Translate: Auth error (HTTP 401) — invalid API key";
+            result.errorMsgEN = "Google Cloud Translate: Invalid API key (HTTP 401)";
         } else if (resp.statusCode == 403) {
             result.errorMsgTR = "Google Cloud Translate: Erişim reddedildi (HTTP 403) — Cloud Translation API etkinleştirilmemiş?";
-            result.errorMsgEN = "Google Cloud Translate: Access denied (HTTP 403) — Cloud Translation API enabled?";
+            result.errorMsgEN = "Google Cloud Translate: Access denied (HTTP 403) — is the API enabled?";
         } else if (resp.statusCode == 429) {
             UsageTracker::markGoogleExhausted();
             result.errorMsgTR = "Google Cloud Translate: İstek sınırı aşıldı (HTTP 429) — kota doldu";
-            result.errorMsgEN = "Google Cloud Translate: Rate limit exceeded (HTTP 429) — quota reached";
+            result.errorMsgEN = "Google Cloud Translate: Request limit exceeded (HTTP 429)";
         } else if (resp.statusCode == 500) {
             result.errorMsgTR = "Google Cloud Translate: Google sunucu hatası (HTTP 500) — daha sonra tekrar deneyin";
-            result.errorMsgEN = "Google Cloud Translate: Google server error (HTTP 500) — try again later";
+            result.errorMsgEN = "Google Cloud Translate: Server error (HTTP 500) — try again later";
         } else if (resp.statusCode == 503) {
             result.errorMsgTR = "Google Cloud Translate: Servis geçici olarak kullanılamıyor (HTTP 503)";
             result.errorMsgEN = "Google Cloud Translate: Service unavailable (HTTP 503)";
@@ -439,7 +454,7 @@ TranslateResult runGoogleCloud(const std::vector<std::string>& lines, const std:
     cJSON* respObj = cJSON_Parse(resp.body.c_str());
     if (!respObj) {
         result.errorMsgTR = "Google Cloud Translate: Sunucu yanıtı işlenemedi (JSON parse hatası)";
-        result.errorMsgEN = "Google Cloud Translate: Failed to parse server response (JSON error)";
+        result.errorMsgEN = "Google Cloud Translate: Unexpected response";
         return result;
     }
 
@@ -467,7 +482,7 @@ TranslateResult runGoogleCloud(const std::vector<std::string>& lines, const std:
 
     if (result.translatedLines.empty()) {
         result.errorMsgTR = "Google Cloud Translate: Çeviri metni alınamadı";
-        result.errorMsgEN = "Google Cloud Translate: No translated text returned";
+        result.errorMsgEN = "Google Cloud Translate: Empty response";
     } else {
         UsageTracker::addGoogleChars(sentChars);
         result.success = true;

@@ -95,6 +95,9 @@
     #define STB_TRUETYPE_IMPLEMENTATION
 #endif
 #include "stb_truetype.h"
+#include "script_tables.hpp" // TranslateNX: birleşik yazılar için işaret tabloları
+#include "ui_fonts.hpp"      // TranslateNX: gömülü yazı tipleri
+#include "sd_fonts.hpp"      // TranslateNX: SD karttaki yazı tipleri
 
 
 #define ELEMENT_BOUNDS(elem) elem->getX(), elem->getY(), elem->getWidth(), elem->getHeight()
@@ -1562,6 +1565,98 @@ namespace tsl {
             inline static FILE* s_unifontFile  = nullptr;
             inline static bool  s_unifontTried = false;
 
+            // ── TranslateNX: gömülü yazı tipleri ──
+            static constexpr u32 OWN_FLAG = 1u << 30; // harf gömülü alfabeden çizilsin
+            inline static stbtt_fontinfo s_ownFonts[UiFonts::kCount];
+            inline static u8             s_ownState[UiFonts::kCount] = {}; // 0 denenmedi, 1 hazır, 2 yok
+            inline static float          s_ownScale[UiFonts::kCount] = {};
+            inline static stbtt_fontinfo s_sdFonts[OtShaper::kScripts];
+            inline static u8             s_sdState[OtShaper::kScripts] = {};
+
+            static stbtt_fontinfo* primaryFontUnsafe() { return s_hasLocalFont && s_localFont ? s_localFont : s_stdFont; }
+
+            static bool primaryHasUnsafe(u32 character) {
+                static stbtt_fontinfo* checked = nullptr;
+                static unsigned        wide    = 0;
+                stbtt_fontinfo* f = primaryFontUnsafe();
+                if (!f) return true;
+                if (checked != f) {
+                    wide = UiFonts::wideBlocks([f](u32 cp) {
+                        int adv = 0, lsb = 0;
+                        if (stbtt_FindGlyphIndex(f, static_cast<int>(cp))) stbtt_GetCodepointHMetrics(f, static_cast<int>(cp), &adv, &lsb);
+                        return adv;
+                    });
+                    checked = f;
+                }
+                return !UiFonts::inWideBlock(character, wide) && stbtt_FindGlyphIndex(f, static_cast<int>(character)) != 0;
+            }
+
+            static float capHeight(stbtt_fontinfo* font) {
+                int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+                return stbtt_GetCodepointBox(font, 'H', &x0, &y0, &x1, &y1) && y1 > 0 ? static_cast<float>(y1) : 0.0f;
+            }
+
+            // Harfin gömülü yazı tipi (yoksa nullptr) ve 1 punto için ölçeği
+            static stbtt_fontinfo* ownFontUnsafe(u32 character, bool alphabet, float& scale) {
+                const int id = UiFonts::fontFor(character, alphabet);
+                if (id < 0 || s_ownState[id] == 2 || !primaryFontUnsafe()) return nullptr;
+                if (s_ownState[id] == 0) {
+                    const u8* data = UiFonts::data(id);
+                    if (!data || !stbtt_InitFont(&s_ownFonts[id], data, 0)) { s_ownState[id] = 2; return nullptr; }
+                    // Büyük harf boyu konsolun yazı tipiyle aynı olsun; diğer yazılar da aynı orana göre büyür
+                    const float cap = capHeight(primaryFontUnsafe()) * stbtt_ScaleForPixelHeight(primaryFontUnsafe(), 1.0f);
+                    const float own = id == UiFonts::Latin ? capHeight(&s_ownFonts[id]) : 0.0f;
+                    s_ownScale[id] = own > 0.0f && cap > 0.0f ? cap / own
+                                   : stbtt_ScaleForMappingEmToPixels(&s_ownFonts[id], 1.0f) * (cap > 0.0f ? cap / 0.72f : 1.0f);
+                    s_ownState[id] = 1;
+                }
+                scale = s_ownScale[id];
+                return stbtt_FindGlyphIndex(&s_ownFonts[id], static_cast<int>(character)) ? &s_ownFonts[id] : nullptr;
+            }
+
+            // SD karttaki yazı tipi (Hint yazıları, Kmerce, Birmanca, İbranice...). Dönüş: glif numarası, yoksa 0
+            static int sdGlyphUnsafe(u32 character, stbtt_fontinfo*& font, float& scale) {
+                const bool coded = OtShaper::isGlyphCode(character);
+                const int  id    = coded ? OtShaper::glyphFont(character) : OtShaper::scriptOf(character);
+                if (id < 0 || s_sdState[id] == 2 || !primaryFontUnsafe()) return 0;
+                if (s_sdState[id] == 0) {
+                    const u8* data = SdFonts::data(id);
+                    if (!data || !stbtt_InitFont(&s_sdFonts[id], data, 0)) { s_sdState[id] = 2; return 0; }
+                    s_sdState[id] = 1;
+                }
+                const float cap = capHeight(primaryFontUnsafe()) * stbtt_ScaleForPixelHeight(primaryFontUnsafe(), 1.0f);
+                font  = &s_sdFonts[id];
+                scale = stbtt_ScaleForMappingEmToPixels(font, 1.0f) * (cap > 0.0f ? cap / 0.72f : 1.0f);
+                return coded ? OtShaper::glyphIndex(character) : stbtt_FindGlyphIndex(font, static_cast<int>(character));
+            }
+
+            // Adım tam piksele yuvarlanır: işaretlerin yeri harften harfe kaymasın
+            static bool loadSdGlyphUnsafe(u32 character, u32 fontSize, Glyph* out) {
+                stbtt_fontinfo* font = nullptr;
+                float scale = 0.0f;
+                if (OtShaper::isMoveCode(character)) { // kalem kayması: genişliği font motorunun ölçeğiyle
+                    const float cap = primaryFontUnsafe() ? capHeight(primaryFontUnsafe()) * stbtt_ScaleForPixelHeight(primaryFontUnsafe(), 1.0f) : 0.0f;
+                    const float em  = static_cast<float>(fontSize) * (cap > 0.0f ? cap / 0.72f : 1.0f);
+                    out->currFont = primaryFontUnsafe();
+                    out->currFontSize = 1.0f;
+                    out->xAdvance  = static_cast<int>(std::lround(static_cast<float>(OtShaper::moveX(character)) * em / 128.0f));
+                    out->bounds[1] = -static_cast<int>(std::lround(static_cast<float>(OtShaper::moveY(character)) * em / 128.0f));
+                    return true;
+                }
+                const int g = sdGlyphUnsafe(character, font, scale);
+                if (g == 0 && !OtShaper::isGlyphCode(character)) return false;
+                if (!font) return false;
+                scale *= static_cast<float>(fontSize);
+                int adv = 0, lsb = 0;
+                stbtt_GetGlyphHMetrics(font, g, &adv, &lsb);
+                stbtt_GetGlyphBitmapBox(font, g, scale, scale, &out->bounds[0], &out->bounds[1], &out->bounds[2], &out->bounds[3]);
+                out->glyphBmp     = stbtt_GetGlyphBitmap(font, scale, scale, g, &out->width, &out->height, nullptr, nullptr);
+                out->currFont     = font;
+                out->currFontSize = 1.0f;
+                out->xAdvance     = static_cast<int>(std::lround(static_cast<float>(adv) * scale));
+                return true;
+            }
+
             static bool loadUnifontGlyphUnsafe(u32 character, u32 fontSize, Glyph* outGlyph) {
                 if (character >= 0x10000 || !outGlyph) return false;
                 if (!s_unifontFile && !s_unifontTried) {
@@ -1625,10 +1720,29 @@ namespace tsl {
 
                 outGlyph->currFont     = s_stdFont;
                 outGlyph->currFontSize = 1.0f;
-                outGlyph->xAdvance     = dstW + 1;
+                // Bağlı yazılarda (Arapça, Hintçe...) araya boşluk koyma; işaretleri önceki harfin üstüne çiz
+                const int gap = ScriptTables::isJoinedScript(character) ? 0 : 1;
+                outGlyph->xAdvance     = dstW + gap;
                 outGlyph->bounds[0]    = 0;
+                if (ScriptTables::isOverlayMark(character)) {
+                    outGlyph->bounds[0] = -dstW - gap;
+                    outGlyph->xAdvance  = 0;
+                } else if (ScriptTables::isSpacingMark(character)) {
+                    int first = srcW, last = -1;
+                    for (int sx = 0; sx < srcW; ++sx) {
+                        for (int sy = 0; sy < srcH; ++sy) {
+                            if (sampleBit(sx, sy) > 0.0f) { first = std::min(first, sx); last = sx; break; }
+                        }
+                    }
+                    if (last >= first) {
+                        const int x0 = first * dstW / srcW;
+                        const int x1 = ((last + 1) * dstW + srcW - 1) / srcW;
+                        outGlyph->bounds[0] = -x0;
+                        outGlyph->xAdvance  = std::max(2, x1 - x0);
+                    }
+                }
                 outGlyph->bounds[1]    = -static_cast<int>(dstH * 0.82f);
-                outGlyph->bounds[2]    = dstW;
+                outGlyph->bounds[2]    = outGlyph->bounds[0] + dstW;
                 outGlyph->bounds[3]    = dstH + outGlyph->bounds[1];
                 outGlyph->width        = dstW;
                 outGlyph->height       = dstH;
@@ -1670,6 +1784,8 @@ namespace tsl {
         
             static std::shared_ptr<Glyph> getOrCreateGlyphInternal(u32 character, bool monospace, u32 fontSize, CacheType cacheType) {
                 const u64 key = generateCacheKey(character, monospace, fontSize);
+                bool alphabet = (character & OWN_FLAG) != 0;
+                character &= ~OWN_FLAG;
                 auto& targetCache = (cacheType == CacheType::Notification)
                                   ? s_notificationGlyphCache : s_sharedGlyphCache;
         
@@ -1695,7 +1811,15 @@ namespace tsl {
                 }
         
                 auto glyph = std::make_shared<Glyph>();
-                stbtt_fontinfo* sysFont = findSystemFontUnsafe(character);
+                // Konsolda olmayan tek harf de Çince yazı tipi yerine gömülü alfabeden gelir
+                if (UiFonts::isAlphabet(character) && s_stdFont && !stbtt_FindGlyphIndex(s_stdFont, character)) alphabet = true;
+                float ownScale = 0.0f;
+                stbtt_fontinfo* ownFont = ownFontUnsafe(character, alphabet, ownScale);
+                if (!ownFont && character >= 0x0530 && loadSdGlyphUnsafe(character, fontSize, glyph.get())) {
+                    targetCache[key] = glyph;
+                    return glyph;
+                }
+                stbtt_fontinfo* sysFont = ownFont ? ownFont : findSystemFontUnsafe(character);
                 if (!sysFont && character > 32 && character < 0x10000 &&
                     loadUnifontGlyphUnsafe(character, fontSize, glyph.get())) {
                     targetCache[key] = glyph;
@@ -1704,14 +1828,15 @@ namespace tsl {
                 glyph->currFont = sysFont ? sysFont : s_stdFont;
                 if (!glyph->currFont) return nullptr;
         
-                glyph->currFontSize = stbtt_ScaleForPixelHeight(glyph->currFont, fontSize);
+                glyph->currFontSize = ownFont ? ownScale * static_cast<float>(fontSize)
+                                              : stbtt_ScaleForPixelHeight(glyph->currFont, fontSize);
         
                 stbtt_GetCodepointBitmapBoxSubpixel(glyph->currFont, character,
                     glyph->currFontSize, glyph->currFontSize, 0, 0,
                     &glyph->bounds[0], &glyph->bounds[1], &glyph->bounds[2], &glyph->bounds[3]);
         
                 s32 yAdvance = 0;
-                stbtt_GetCodepointHMetrics(glyph->currFont, monospace ? 'W' : character,
+                stbtt_GetCodepointHMetrics(glyph->currFont, monospace && !(ownFont && !alphabet) ? 'W' : character,
                                            &glyph->xAdvance, &yAdvance);
         
                 glyph->glyphBmp = stbtt_GetCodepointBitmap(glyph->currFont,
@@ -1787,6 +1912,24 @@ namespace tsl {
                 return getFontMetrics(selectFontForCharacter(character), fontSize);
             }
         
+            // Arayüz / çeviri dili konsolun yazı tipine sığmıyor: bütün metin gömülü alfabeyle çizilir
+            inline static bool s_ownAlphabetUi   = false;
+            inline static bool s_ownAlphabetText = false;
+
+            static bool primaryHas(u32 character) {
+                std::unique_lock<std::shared_mutex> lock(s_cacheMutex);
+                return primaryHasUnsafe(character);
+            }
+
+            static bool textNeedsAlphabet(const std::string& text) {
+                return UiFonts::needsAlphabet(text.data(), text.data() + text.size(), primaryHas);
+            }
+
+            // Boşluk konsolun tipinden gelir: satır başındaki simge payı her dilde aynı kalır
+            static u32 tagged(u32 character, bool alphabet) {
+                return alphabet && character > 32 && UiFonts::fontFor(character, true) == UiFonts::Latin ? character | OWN_FLAG : character;
+            }
+
             [[nodiscard]] static std::shared_ptr<Glyph> getOrCreateGlyph(u32 character, bool monospace, u32 fontSize) {
                 return getOrCreateGlyphInternal(character, monospace, fontSize, CacheType::Regular);
             }
@@ -4035,6 +4178,39 @@ namespace tsl {
             }
                     
             
+            // TranslateNX: metin çizilmeden / ölçülmeden hemen önce harf sırasını düzenleyen isteğe bağlı kanca.
+            // Zaten sıralanmış metin çizilirken RawTextScope ile kapatılır.
+            inline static bool (*s_textShaper)(const std::string& in, std::string& out) = nullptr;
+            inline static thread_local int s_rawText = 0;
+            inline static thread_local int s_forceOwn = -1;
+            static bool ownAlphabet(const std::string& text) {
+                if (s_forceOwn >= 0) return s_forceOwn == 1;
+                return (s_rawText > 0 ? FontManager::s_ownAlphabetText : FontManager::s_ownAlphabetUi) || FontManager::textNeedsAlphabet(text);
+            }
+            struct RawTextScope {
+                RawTextScope()  { ++s_rawText; }
+                ~RawTextScope() { --s_rawText; }
+            };
+
+            // Sıralanmış arayüz metnini, seçilmiş yazı tipini koruyarak yeniden çizmek için
+            struct ShapedScope {
+                explicit ShapedScope(bool own) { ++s_rawText; s_forceOwn = own ? 1 : 0; }
+                ~ShapedScope() { --s_rawText; s_forceOwn = -1; }
+            };
+
+            static s32 measureLine(const std::string& text, bool own, bool monospace, u32 fontSize) {
+                s32 w = 0;
+                for (size_t i = 0; i < text.size();) {
+                    u32 cp = 0;
+                    const ssize_t n = decode_utf8(&cp, reinterpret_cast<const u8*>(text.data() + i));
+                    if (n <= 0) break;
+                    i += static_cast<size_t>(n);
+                    const auto glyph = FontManager::getOrCreateGlyph(FontManager::tagged(cp, own), monospace, fontSize);
+                    if (glyph) w += static_cast<s32>(glyph->xAdvance * glyph->currFontSize);
+                }
+                return w;
+            }
+
             // Optimized unified drawString method with thread safety
             inline std::pair<s32, s32> drawString(const std::string& originalString, bool monospace, 
                                                   const s32 x, const s32 y, const u32 fontSize, 
@@ -4060,6 +4236,25 @@ namespace tsl {
                 }
                 
                 if (text->empty() || fontSize == 0) return {0, 0};
+
+                std::string shapedText;
+                if (s_textShaper && s_rawText == 0 && s_textShaper(*text, shapedText)) text = &shapedText;
+
+                const bool own = ownAlphabet(*text);
+
+                // Çevrilmiş arayüz metni ayrılan yere sığmıyorsa kesilmesin, küçülsün
+                if (draw && maxWidth > 0 && s_textShaper && s_rawText == 0 && !highlightColor && !specialSymbols &&
+                    text->find('\n') == std::string::npos) {
+                    const s32 w = measureLine(*text, own, monospace, fontSize);
+                    if (w > maxWidth) {
+                        u32 fit = std::max<u32>(9, static_cast<u32>(fontSize * maxWidth / w));
+                        while (fit > 9 && measureLine(*text, own, monospace, fit) > maxWidth) --fit; // yuvarlama payı
+                        if (fit < fontSize) {
+                            ShapedScope shaped(own);
+                            return drawString(*text, monospace, x, y, fit, defaultColor, maxWidth, true);
+                        }
+                    }
+                }
                 
                 const float maxWidthLimit = maxWidth > 0 ? x + maxWidth : std::numeric_limits<float>::max();
                 
@@ -4082,6 +4277,7 @@ namespace tsl {
                     }
                 }
                 
+                s32 nextY = 0; // OtShaper: sıradaki glifin dikey kayması
                 s32 maxX = x, currX = x, currY = y;
                 s32 maxY = y + lineHeight;
                 bool inHighlight = false;
@@ -4118,8 +4314,8 @@ namespace tsl {
                         // Get glyph — hold shared_ptr to keep the glyph alive,
                         // but pass raw ptr to skip atomic ref-count overhead.
                         std::shared_ptr<FontManager::Glyph> glyph = useNotificationCache ?
-                            FontManager::getOrCreateNotificationGlyph(currCharacter, monospace, fontSize) :
-                            FontManager::getOrCreateGlyph(currCharacter, monospace, fontSize);
+                            FontManager::getOrCreateNotificationGlyph(FontManager::tagged(currCharacter, own), monospace, fontSize) :
+                            FontManager::getOrCreateGlyph(FontManager::tagged(currCharacter, own), monospace, fontSize);
                         
                         if (!glyph) continue;
                         
@@ -4161,7 +4357,7 @@ namespace tsl {
                                             currY += lineHeight;
                                             maxY = std::max(maxY, currY + lineHeight);
                                         } else {
-                                            auto glyph = FontManager::getOrCreateGlyph(symChar, monospace, fontSize);
+                                            auto glyph = FontManager::getOrCreateGlyph(FontManager::tagged(symChar, own), monospace, fontSize);
                                             if (glyph) {
                                                 maxY = std::max(maxY, currY + lineHeight);
                                                 
@@ -4219,15 +4415,16 @@ namespace tsl {
                         }
                         
                         // Get glyph
-                        auto glyph = FontManager::getOrCreateGlyph(currCharacter, monospace, fontSize);
+                        auto glyph = FontManager::getOrCreateGlyph(FontManager::tagged(currCharacter, own), monospace, fontSize);
                         if (!glyph) continue;
                         
                         maxY = std::max(maxY, currY + lineHeight);
                         
                         // Render if needed
                         if (draw && glyph->glyphBmp && currCharacter > 32) {
-                            renderGlyph(glyph.get(), currX, currY, *currentColor, useNotificationCache);
+                            renderGlyph(glyph.get(), currX, currY + nextY, *currentColor, useNotificationCache);
                         }
+                        nextY = OtShaper::isMoveCode(currCharacter) ? glyph->bounds[1] : 0;
                         
                         currX += static_cast<s32>(glyph->xAdvance * glyph->currFontSize);
                     }
@@ -4298,10 +4495,12 @@ namespace tsl {
                 }
                 
                 if (text.size() < 2) return text;
+                if (RtlShaper::needsEngine(text) && tsl::gfx::calculateStringWidth(text, static_cast<float>(fontSize), monospace) <= static_cast<float>(maxLength)) return text;
                 
                 // Get ellipsis width using shared cache (now thread-safe)
                 static constexpr u32 ellipsisChar = 0x2026;
-                std::shared_ptr<FontManager::Glyph> ellipsisGlyph = FontManager::getOrCreateGlyph(ellipsisChar, monospace, fontSize);
+                const bool own = ownAlphabet(text);
+                std::shared_ptr<FontManager::Glyph> ellipsisGlyph = FontManager::getOrCreateGlyph(FontManager::tagged(ellipsisChar, own), monospace, fontSize);
                 if (!ellipsisGlyph) return text;
                 
                 // Fixed: Use consistent s32 calculation like other functions
@@ -4344,7 +4543,7 @@ namespace tsl {
                     }
                     
                     // FontManager::getOrCreateGlyph is now thread-safe
-                    std::shared_ptr<FontManager::Glyph> glyph = FontManager::getOrCreateGlyph(currCharacter, monospace, fontSize);
+                    std::shared_ptr<FontManager::Glyph> glyph = FontManager::getOrCreateGlyph(FontManager::tagged(currCharacter, own), monospace, fontSize);
                     if (!glyph) {
                         itStr += codepointWidth;
                         continue;
@@ -4377,6 +4576,18 @@ namespace tsl {
                     return;
                 }
                 setLayerPosImpl(x, y);
+            }
+
+            // Katman sağdayken (Ultrahand "right_alignment", x=1248) tam ekran boyutu ekrandan taşar ve
+            // uygulanamaz; 1280 piksellik çizim dar şeride sıkışır. Önce sola al, sonra büyüt.
+            void applyFullscreenLayer() {
+                viSetLayerPosition(&this->m_layer, 0, 0);
+                if (R_FAILED(viSetLayerSize(&this->m_layer, cfg::LayerWidth, cfg::LayerHeight))) {
+                    this->waitForVSync();
+                    viSetLayerPosition(&this->m_layer, 0, 0);
+                    viSetLayerSize(&this->m_layer, cfg::LayerWidth, cfg::LayerHeight);
+                }
+                viSetLayerPosition(&this->m_layer, 0, 0);
             }
 
             void updateLayerSize() {
@@ -4420,8 +4631,7 @@ namespace tsl {
                     cfg::LayerPosY = 0;
                     cfg::LayerWidth  = cfg::ScreenWidth;
                     cfg::LayerHeight = cfg::ScreenHeight;
-                    viSetLayerSize(&this->m_layer, cfg::LayerWidth, cfg::LayerHeight);
-                    viSetLayerPosition(&this->m_layer, cfg::LayerPosX, cfg::LayerPosY);
+                    applyFullscreenLayer();
                     return;
                 }
                 {
@@ -5044,8 +5254,7 @@ namespace tsl {
                     cfg::LayerPosY = 0;
                     cfg::LayerWidth  = cfg::ScreenWidth;
                     cfg::LayerHeight = cfg::ScreenHeight;
-                    viSetLayerSize(&this->m_layer, cfg::LayerWidth, cfg::LayerHeight);
-                    viSetLayerPosition(&this->m_layer, cfg::LayerPosX, cfg::LayerPosY);
+                    applyFullscreenLayer();
                 } else {
                     ult::layerEdge = 0;
                     cfg::LayerPosX = 0;
@@ -9385,8 +9594,18 @@ namespace tsl {
                         return labelWidth + gapWidth + diameter + 66;
                     }
                 }
-                return m_value.empty() ? 62
-                                       : (static_cast<s32>(renderer->getTextDimensions(m_value, false, 20).first) + 66);
+                return m_value.empty() ? 62 : (valueTextWidth(renderer, valueFontSize(renderer)) + 66);
+            }
+
+            // TranslateNX: uzun çevrilmiş değer satırın yarısını aşarsa küçülür; etiketin üstüne binmez
+            s32 valueTextWidth(gfx::Renderer* renderer, u32 fontSize) {
+                return static_cast<s32>(renderer->getTextDimensions(m_value, false, fontSize).first);
+            }
+            u32 valueFontSize(gfx::Renderer* renderer) {
+                const s32 limit = static_cast<s32>(getWidth()) / 2 - 20;
+                u32 fs = 20;
+                while (fs > 12 && valueTextWidth(renderer, fs) > limit) --fs;
+                return fs;
             }
 
             // Hook for subclasses whose valueReservedWidth() depends on external/global
@@ -9704,7 +9923,7 @@ namespace tsl {
             virtual void drawValue(gfx::Renderer* renderer, s32 yOffset, bool useClickTextColor) {
                 (void)yOffset;
                 const s32 xPosition = getX() + m_maxWidth + 47;
-                static constexpr s32 fontSize = 20;
+                const s32 fontSize = static_cast<s32>(valueFontSize(renderer));
                 const s32 yPosition = renderer->getVerticalCenterBaseline(getY(), m_listItemHeight, fontSize);
             
             #if IS_LAUNCHER_DIRECTIVE

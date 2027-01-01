@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "@fontsource-variable/inter/index.css";
+
+@layer base {
+  /* Inter'de olmayan yazılar için dilin Windows yazı tipi (yoksa Windows Japoncada eski piksel tipine düşüyor) */
+  :root {
+    --script-font: "Segoe UI";
+    --font-sans: "Inter Variable", "Segoe UI", var(--script-font), "Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei UI", "Leelawadee UI", "Nirmala UI", sans-serif;
+  }
+  :root:lang(ja) { --script-font: "Yu Gothic UI"; }
+  :root:lang(ko) { --script-font: "Malgun Gothic"; }
+  :root:lang(zh) { --script-font: "Microsoft YaHei UI"; }
+  :root:lang(zh-tw) { --script-font: "Microsoft JhengHei UI"; }
+  :root:lang(th) { --script-font: "Leelawadee UI"; font-size: 17.5px; }  /* Tay harfleri aynı puntoda küçük kalıyor */
+  :root:lang(hi) { --script-font: "Nirmala UI"; }
+
+  * { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-button { display: none; }
+  ::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--scrollbar-thumb); }
+
+  html, body, #root { height: var(--page, 100%); }
+  body { font-family: var(--font-sans); overflow: hidden; user-select: none; }
+}
+
+/* iPhone: 16 pikselden küçük yazı kutusuna dokununca iOS sayfayı büyütüyor */
+@media (max-width: 767px) {
+  input { font-size: 16px !important; }
+  html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+}
+
+/* Bekleme simgesi Windows'un animasyon ayarı kapalıyken de döner; donuk dururken uygulama takılmış gibi görünüyordu */
+@keyframes spin-always { to { transform: rotate(360deg); } }
+.spinner { animation: spin-always .75s linear infinite !important; }
+
+/* Koyu, nötr zemin; vurgu rengi logonun mavisi (üzerindeki beyaz yazı okunsun diye bir ton koyu) */
+:root.dark {
+  --background: #0e0f12;
+  --surface: #17191d;
+  --surface-secondary: #212429;
+  --surface-tertiary: #2a2e34;
+  --surface-shadow: none;
+  --border: #2b2f36;
+  --separator: #24272d;
+  --accent: #0a7fd0;
+}
+
+/* Logonun iki rengi: pencerenin arkasında çok hafif, son çevirinin kartında belirgin */
+.glow {
+  background:
+    radial-gradient(46rem 30rem at 34% -8%, rgb(255 64 56 / .11), transparent 72%),
+    radial-gradient(48rem 34rem at 108% 4%, rgb(5 165 245 / .13), transparent 72%);
+}
+.banner {
+  background:
+    radial-gradient(28rem 20rem at 104% -6%, rgb(5 165 245 / .85), transparent 74%),
+    radial-gradient(26rem 18rem at -6% 112%, rgb(255 64 56 / .62), transparent 74%),
+    #14213a;
+}

@@ -13,16 +13,17 @@ include $(DEVKITPRO)/libnx/switch_rules
 
 APP_TITLE			:=		TranslateNX
 APP_AUTHOR          :=      SertAy
-APP_VERSION 	    := 		2.0.0
+APP_VERSION 	    := 		$(shell sed -n 's/^\#define TNX_VERSION "\(.*\)"/\1/p' "$(TOPDIR)/include/version.hpp")
 
 TARGET		:=	translatenx
 BUILD		:=	build
 SOURCES     := source \
                lib/libultrahand/libtesla/source \
                lib/libultrahand/libultra/source \
-               lib/libultrahand/common
+               lib/libultrahand/common \
+               lib/qrcodegen
 DATA		:=	data
-INCLUDES    := include lib/libultrahand/libtesla/include lib/libultrahand/libultra/include lib/libultrahand/common
+INCLUDES    := include lib/libultrahand/libtesla/include lib/libultrahand/libultra/include lib/libultrahand/common lib/qrcodegen
 
 NO_ICON		:=  1
 

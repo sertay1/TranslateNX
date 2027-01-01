@@ -1,0 +1,378 @@
+## 1
+Postavke
+Izgled
+Cijeli zaslon
+Odabrano područje
+Klasični popis
+Područje zaslona
+Prečac
+Ciljni jezik
+Jezik aplikacije
+Stil okvira
+Kino
+Vlastita boja
+Boja okvira
+Boja teksta
+Neprozirnost
+Veličina teksta
+Veličina okvira
+Crna
+Tamnoplava
+Tamnosiva
+Tamnoljubičasta
+Tamnozelena
+Bijela
+Auto
+Žuta
+Plava
+Zelena
+Malo
+Srednje
+Veliko
+Kompaktno
+Normalno
+Gore
+Uključeno
+Isključeno
+Prilagođeno
+Povezano
+Spremno
+PC / telefon
+Prijevod
+Uživo
+Čekanje
+Adresa
+Povezivanje nije uspjelo
+Dnevno ograničenje dosegnuto
+Prazan odgovor
+Neočekivan odgovor
+Nevažeći API ključ
+Pristup odbijen
+Previše zahtjeva
+Nepoznata pogreška
+Preuzimanje nije uspjelo
+Preuzeta datoteka je oštećena
+Pogreška poslužitelja
+Izvorni tekst
+## 2
+Brzina titlova
+Odmah
+Pričekaj i prevedi
+Predmemorija prijevoda
+Prevedi čim se tekst pojavi.
+Pričekaj da tekst bude potpun (preporučeno).
+## 3
+Dolje
+Lijevo
+Desno
+Test
+Poništi
+Preostale API kvote
+Mj.*
+zn.
+zaht.
+Dan*
+Testiranje...
+Neaktivno — nema kvote
+* DeepL je uživo; ostali se broje na ovom uređaju.
+Aktivno
+Neaktivno
+Promijeni
+Uredi
+Odaberi
+Izvor
+Oblak
+Drži 2 ili 3 tipke istodobno
+Drži ~0,5 s za spremanje
+Čekanje tipki...
+U sukobu s prečacem UltraHand!
+Odaberi barem 2 tipke
+Pritisni samo [B] za odustajanje
+Snimi vlastiti prečac
+Ažuriraj
+Najnovija verzija
+Instalirana verzija je novija!
+Na GitHubu još nema novije verzije
+OVL i NRO ažurirat će se automatski.
+Instaliranje OVL-a i NRO-a...
+Preuzimanje ažuriranja...
+Ne isključuj konzolu
+Ažuriranje dovršeno!
+Ažurirano
+Pogreška ažuriranja
+Ponovno instaliraj
+Zatvori i ponovno otvori
+Pokušaj ponovno
+Trenutačni prevoditelj igara za Nintendo Switch, i uživo
+Pomoć
+Kontakt i podrška
+Pronađi uređaj
+Izlaz
+Pomiči
+Idi natrag
+Na GitHubu još nema izdanja
+Ažuriranje otkazano
+pokušaj kasnije
+## 4
+Zahtjevi i memorija
+Obavezno: Ultrahand > + > System > Overlay Memory = 10 MB
+Klasični popis radi i sa 6 MB memorije.
+Prečac u igri
+U igri pritisni {0} i zaslon se odmah prevodi.
+Okviri ostaju na zaslonu dok ponovno ne pritisneš {0}.
+Ako se zaslon promijenio, isti pritisak prevodi novi tekst.
+Prijevod uživo
+Sam pronalazi i prevodi novi tekst dok igraš.
+U načinu uživo pritisni {0} za pauzu ili nastavak.
+Već prevedeni tekst dolazi sa SD kartice, odmah i besplatno.
+Načini prevođenja
+Stavlja prijevod preko teksta na cijelom zaslonu.
+Prevodi samo područje koje nacrtaš.
+Pomična bočna ploča koja treba malo memorije.
+Prikazuje izvornik gore, a prijevod ispod njega.
+Kontrole uređivača područja
+Lijeva palica
+Desna palica
+Pomakni
+Promijeni veličinu
+Dodir
+Crtaj
+Spremi
+Veza s telefonom / PC-om (najbrže)
+Najbolje performanse: tekst čita i prevodi telefon ili PC.
+Instaliraj i pokreni TranslateNX na telefonu ili PC-u u istoj mreži.
+U overlayu odaberi S PC-om / telefonom; uređaj se pronalazi sam.
+Dok veza traje, postavke overlaya možeš mijenjati i na telefonu ili PC-u.
+Besplatna API ograničenja
+1.000 besplatnih zahtjeva mjesečno (preporučeni OCR).
+500 besplatnih zahtjeva dnevno, bez kartice.
+DeepL i Google Translate: 500.000 besplatnih znakova mjesečno.
+## 5
+Natrag
+U redu
+Nacrtaj vlastito područje
+Izbornici, inventar, natpisi
+6 MB RAM-a / malo memorije
+Poveži
+Kako želiš prevoditi?
+Uvijek možeš promijeniti u izborniku Veza.
+S PC-om / telefonom
+Preporučeno
+Samo Switch (oblak)
+Potreban API ključ
+Brzo, besplatno, bez API ključa.
+Radi izravno na Switchu (Vision / DeepL).
+Pronađi na mreži
+Traži ponovno
+Switch nije na Wi-Fiju
+Aplikacija na PC-u / telefonu radi
+Otvori Bridge na PC-u / telefonu
+Pretraživanje mreže...
+Pronađeno
+odaberi za povezivanje
+Uređaj nije pronađen
+isti Wi-Fi?
+Koristi način oblaka
+Testiraj vezu
+Nema uparenog uređaja
+pritisni Pronađi uređaj
+Sam se povezuje s pokrenutom aplikacijom na PC-u ili telefonu.
+Vlastiti prečac
+Snimi
+Gotovi prečaci
+Očišćeno!
+unosa
+Ponašanje titlova
+Očisti predmemoriju
+Imena koja se ne prevode postavljaju se u aplikaciji za PC / telefon.
+Ključeve unesi u aplikaciji TranslateNX (hbmenu).
+Za cijeli zaslon Overlay Memory mora biti 10 MB!
+Spremi i prevedi
+Spremi područje
+Na zaslonu nema teksta
+Natrag na popis
+Sakrij
+Popis
+Detalji
+Igra
+Povuci ulijevo
+Povezivanje s Bridgeom
+Prevođenje...
+Pogreška prijevoda
+Čitanje teksta...
+Pauzirano
+Nastavi
+Pauza
+Prevedi ponovno ili sakrij
+Pritisni {0} za prijevod
+Upozorenje o memoriji
+Overlay Memory je premalen!
+Otkrivena memorija
+Slobodno
+Potrebno za cijeli zaslon
+Kako popraviti
+U UltraHandu pritisni [+] > System > Overlay Memory, postavi na 10 MB i ponovno pokreni.
+Prijeđi na klasični popis (malo RAM-a)
+Nastavi s klasičnim popisom (malo RAM-a)
+Nije povezano
+Prevedi prečacem
+Cilj
+Područje
+Malo memorije
+Za cijeli zaslon postavi 10 MB u UltraHandu
+ili koristi klasični popis.
+Zaustavljanje...
+Snimka zaslona je prazna
+Zahtjev je istekao
+slika je možda prevelika
+Usluga nije dostupna
+Na slici nema teksta
+Nedostaje API ključ
+Nevažeći zahtjev
+provjeri API ključ
+provjeri jezik
+je li API omogućen?
+obnavlja se sutra
+Prijevod otkazan
+Jezični par nije podržan
+Tekst je predug
+Jedan redak nije bilo moguće prevesti
+novi pokušaj
+Mjesečno ograničenje dosegnuto
+Nema dovoljno memorije
+postavi Overlay Memory na 10 MB
+Bridge
+Bridge nije dostupan
+otvori aplikaciju na PC-u / telefonu
+Snimku zaslona nije bilo moguće pripremiti
+Usluga snimanja nije dostupna
+Igra nije dala sliku
+## 6
+NOVO
+Spremljeno putem Wi-Fija!
+API-ja aktivno
+Skeniraj QR ili otvori ovu adresu na istom Wi-Fiju i unesi kod
+Promjene na Switchu vrijede odmah.
+Zatvori
+Prazno
+Pritisni [A] za uređivanje
+Jezika
+Uređaj
+Jezik
+Provjeri internetsku vezu
+Skeniraj QR kod za sve poveznice
+Kartica
+Overlay i ova aplikacija ažuriraju se zajedno; postavke i ključevi ostaju.
+## 7
+Besplatno
+Izvanmrežno
+{0} jezika
+treba internet
+radi bez interneta
+Sam čita sva pisma
+API ključ
+API ključ (prazno za lokalni poslužitelj)
+Regija
+Krajnja točka
+Model (prazno: automatski)
+Imena koja ostaju (Link, Zelda...)
+ključ nije potreban
+dnevno ograničenje
+Prijevod uživo
+Očisti
+Čekanje Switcha
+Switch povezan
+Kopirano
+Prijevodi se pojavljuju ovdje kad je TranslateNX otvoren na Switchu.
+Postavke Switcha
+Promjene na Switchu vrijede odmah.
+Overlay sada nije povezan; promjene se primjenjuju kad se poveže.
+Dok ova aplikacija radi, na Switchu otvori overlay TranslateNX; njegove će se postavke pojaviti ovdje.
+Na Switchu je potreban TranslateNX 2.5.0 ili noviji.
+Jezik aplikacije
+Jezik sustava
+Pokretanje nije uspjelo
+Nema odgovora
+Nema dovoljno sredstava
+Nije pronađen odgovarajući model, upiši naziv modela
+Unesi adresu
+Adresa mora počinjati s http:// ili https://
+API ključ se ne šalje preko nešifriranog http://; koristi https://
+provjeri regiju
+Port {0} nije bilo moguće otvoriti
+## 8
+Pauziraj preuzimanje
+Nastavi preuzimanje
+Preuzimanje pauzirano
+Preuzimanje
+Izvanmrežni prijevod ne radi na ovom računalu
+Do kraja preuzimanja koristi se Google
+Modeli za izvanmrežni prijevod preuzimaju se u pozadini ({0} MB, jednom). Možeš nastaviti prevoditi.
+Izvanmrežni model je spreman
+Izvanmrežni model nije bilo moguće preuzeti
+Pokušat će se ponovno automatski.
+Čekanje veze
+Čitanje
+Mreža
+Nije instalirano
+Nema dovoljno prostora na disku (potrebno {0} MB)
+Izvanmrežni model nije preuzet i nema internetske veze
+Port {0} je zauzet. TranslateNX je možda već otvoren: zatvori drugi prozor i pokušaj ponovno.
+Kasnije
+Provjeri pri otvaranju aplikacije
+Novosti
+Aplikacija će se zatvoriti i sama ponovno otvoriti.
+Instaliranje
+## 9
+Početna
+Pokreni
+Zaustavi
+Bridge je uključen
+Dodirni za pokretanje
+Koristi isti Wi-Fi kao Switch
+Dopusti rad u pozadini
+Dopusti
+Još nema prijevoda
+Bridge pokrenut
+Bridge zaustavljen
+koristi se izvanmrežni OCR
+koristi se besplatni prijevod
+Izvanmrežni jezični paket je spreman
+Izvanmrežni jezični paket se preuzima
+Izvanmrežni jezični paket nije bilo moguće preuzeti
+Poveži se s internetom za preuzimanje
+Bridge radi i dok je zaslon isključen.
+## 10
+API ključevi
+API u oblaku
+OCR API
+API za prijevod
+Filmski titl
+Okvir vlastite boje
+Kod
+Uredi s telefona ili PC-a putem Wi-Fija
+Otvori
+Unesi 6-znamenkasti kod prikazan na Switchu
+Pogrešan kod
+Spremljeno. Upiši za zamjenu ili unesi - za brisanje
+Spremi promjene
+Postavke spremljene!
+Bridge nije obavezan: bez njega Switch prevodi tvojim API ključevima.
+Izvor prijevoda
+Ažuriranja
+Provjeri
+Provjera GitHuba...
+Trenutna verzija
+Imaš najnoviju verziju!
+Dostupno je novo ažuriranje!
+Postavke i API ključevi ostaju sačuvani.
+Ažuriraj sada
+Odustani
+Izdanje nema datoteku za preuzimanje
+Ažuriranje nije bilo moguće instalirati
+## 11
+Držite ovu aplikaciju otvorenu na zaslonu: iPhone je zaustavlja u pozadini.
+Izvanmrežni prijevod treba iOS 18 ili noviji.
+Izvanmrežni prijevod nije dostupan za ovaj jezik; koristi se besplatni.
+Preuzmi jezični paket
+Nova verzija instalira se na isti način kao ova.

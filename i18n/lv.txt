@@ -1,0 +1,378 @@
+## 1
+Iestatījumi
+Izskats
+Pilnekrāns
+Izvēlētais apgabals
+Klasiskais saraksts
+Ekrāna apgabals
+Īsinājumtaustiņš
+Mērķa valoda
+Lietotnes valoda
+Lodziņa stils
+Kino
+Sava krāsa
+Lodziņa krāsa
+Teksta krāsa
+Necaurredzamība
+Teksta izmērs
+Lodziņa izmērs
+Melna
+Tumši zila
+Tumši pelēka
+Tumši violeta
+Tumši zaļa
+Balta
+Autom.
+Dzeltena
+Zila
+Zaļa
+Mazs
+Vidējs
+Liels
+Kompakts
+Parasts
+Augšup
+Ieslēgts
+Izslēgts
+Pielāgots
+Savienots
+Gatavs
+Dators / tālrunis
+Tulkojums
+Tiešraide
+Gaida
+Adrese
+Neizdevās izveidot savienojumu
+Sasniegts dienas limits
+Tukša atbilde
+Negaidīta atbilde
+Nederīga API atslēga
+Piekļuve liegta
+Pārsniegts pieprasījumu limits
+Nezināma kļūda
+Lejupielāde neizdevās
+Lejupielādētais fails ir bojāts
+Servera kļūda
+Oriģinālais teksts
+## 2
+Subtitru ātrums
+Uzreiz
+Gaidīt un tulkot
+Tulkojumu kešatmiņa
+Tulkot, tiklīdz parādās teksts.
+Gaidīt, līdz teksts ir pilns (ieteicams).
+## 3
+Lejup
+Pa kreisi
+Pa labi
+Pārbaudīt
+Atiestatīt
+Atlikušās API kvotas
+Mēn.*
+rakstz.
+piepr.
+Diena*
+Pārbauda...
+Neaktīvs — nav kvotas
+* DeepL dati ir tiešraidē; pārējos skaita šajā ierīcē.
+Aktīvs
+Neaktīvs
+Mainīt
+Rediģēt
+Atlasīt
+Avots
+Mākonis
+Turi nospiestas 2 vai 3 pogas vienlaikus
+Turi ~0,5 s, lai saglabātu
+Gaida pogas...
+Konflikts ar UltraHand īsinājumtaustiņu!
+Izvēlies vismaz 2 pogas
+Nospied tikai [B], lai atceltu
+Ierakstīt savu īsinājumtaustiņu
+Atjaunināt
+Jaunākā versija
+Instalētā versija ir jaunāka!
+GitHub vēl nav jaunākas versijas
+OVL un NRO tiks atjaunināti automātiski.
+Instalē OVL un NRO...
+Lejupielādē atjauninājumu...
+Neizslēdz konsoli
+Atjaunināšana pabeigta!
+Atjaunināts
+Atjaunināšanas kļūda
+Instalēt vēlreiz
+Aizvērt un atvērt vēlreiz
+Mēģināt vēlreiz
+Tūlītējs un tiešraides tulkotājs Nintendo Switch spēlēs
+Palīdzība
+Saziņa un atbalsts
+Atrast ierīci
+Iziet
+Ritināt
+Atgriezties
+GitHub vēl nav laidiena
+Atjaunināšana atcelta
+mēģini vēlāk
+## 4
+Prasības un atmiņa
+Nepieciešams: Ultrahand > + > System > Overlay Memory = 10 MB
+Klasiskais saraksts darbojas arī ar 6 MB atmiņas.
+Īsinājumtaustiņš spēlē
+Nospied spēlē {0}, lai uzreiz iztulkotu ekrānu.
+Lodziņi paliek ekrānā, līdz vēlreiz nospied {0}.
+Ja ekrāns ir mainījies, tas pats spiediens iztulko jauno tekstu.
+Tiešraides tulkošana
+Pati atrod un tulko jaunu tekstu, kamēr spēlē.
+Tiešraides režīmā nospied {0}, lai pauzētu vai turpinātu.
+Agrāk tulkots teksts nāk no SD kartes, uzreiz un bez maksas.
+Tulkošanas režīmi
+Liek tulkojumu pāri tekstam visā ekrānā.
+Tulko tikai apgabalu, ko uzzīmē.
+Ritināms sānu panelis, kam vajag maz atmiņas.
+Rāda oriģinālu augšā un tulkojumu zem tā.
+Apgabala redaktora vadība
+Kreisā svira
+Labā svira
+Pārvietot
+Mainīt izmēru
+Skāriens
+Zīmēt
+Saglabāt
+Tālruņa / datora savienojums (ātrākais)
+Labākā veiktspēja: tekstu lasa un tulko tālrunis vai dators.
+Instalē un palaid TranslateNX tālrunī vai datorā tajā pašā tīklā.
+Overlay izvēlies Ar datoru / tālruni; ierīce tiek atrasta pati.
+Kamēr ir savienojums, overlay iestatījumus var mainīt arī tālrunī vai datorā.
+Bezmaksas API limiti
+1000 bezmaksas pieprasījumu mēnesī (ieteicamais OCR).
+500 bezmaksas pieprasījumu dienā, karte nav vajadzīga.
+DeepL un Google Translate: 500 000 bezmaksas rakstzīmju mēnesī.
+## 5
+Atpakaļ
+Labi
+Uzzīmē savu apgabalu
+Izvēlnes, inventārs, zīmes
+6 MB RAM / maz atmiņas
+Savienot
+Kā vēlies tulkot?
+To vienmēr var mainīt izvēlnē Savienojums.
+Ar datoru / tālruni
+Ieteicams
+Tikai Switch (mākonis)
+Vajadzīga API atslēga
+Ātri, bez maksas, API atslēga nav vajadzīga.
+Darbojas tieši Switch konsolē (Vision / DeepL).
+Atrast tīklā
+Meklēt vēlreiz
+Switch nav savienots ar Wi-Fi
+Datora / tālruņa lietotne darbojas
+Atver Bridge datorā / tālrunī
+Meklē tīklā...
+Atrasts
+atlasi, lai savienotu
+Ierīce nav atrasta
+tas pats Wi-Fi?
+Izmantot mākoņa režīmu
+Pārbaudīt savienojumu
+Nav sapārotas ierīces
+nospied Atrast ierīci
+Pats savienojas ar palaisto datora vai tālruņa lietotni.
+Savs īsinājumtaustiņš
+Ierakstīt
+Gatavie īsinājumtaustiņi
+Notīrīts!
+ieraksti
+Subtitru darbība
+Notīrīt kešatmiņu
+Netulkojamos vārdus iestata datora / tālruņa lietotnē.
+Ievadi atslēgas lietotnē TranslateNX (hbmenu).
+Pilnekrānam Overlay Memory jābūt 10 MB!
+Saglabāt un tulkot
+Saglabāt apgabalu
+Ekrānā nav atrasts teksts
+Atpakaļ uz sarakstu
+Paslēpt
+Saraksts
+Detaļas
+Spēle
+Velc pa kreisi
+Savienojas ar Bridge
+Tulko...
+Tulkošanas kļūda
+Lasa tekstu...
+Pauzēts
+Turpināt
+Pauze
+Tulkot vēlreiz vai paslēpt
+Nospied {0}, lai tulkotu
+Atmiņas brīdinājums
+Overlay Memory ir par mazu!
+Konstatētā atmiņa
+Brīva
+Vajadzīgs pilnekrānam
+Kā novērst
+UltraHand nospied [+] > System > Overlay Memory, iestati 10 MB un restartē.
+Pārslēgt uz klasisko sarakstu (maz RAM)
+Turpināt ar klasisko sarakstu (maz RAM)
+Nav savienots
+Tulkot ar īsinājumtaustiņu
+Mērķis
+Apgabals
+Maz atmiņas
+Pilnekrānam iestati UltraHand 10 MB
+vai izmanto klasisko sarakstu.
+Aptur...
+Ekrānuzņēmums ir tukšs
+Pieprasījumam iestājās noildze
+attēls var būt par lielu
+Pakalpojums nav pieejams
+Attēlā nav atrasts teksts
+Trūkst API atslēgas
+Nederīgs pieprasījums
+pārbaudi API atslēgu
+pārbaudi valodu
+vai API ir iespējots?
+atiestatās rīt
+Tulkošana atcelta
+Valodu pāris netiek atbalstīts
+Teksts ir par garu
+Vienu rindu neizdevās iztulkot
+mēģina vēlreiz
+Sasniegts mēneša limits
+Nepietiek atmiņas
+iestati Overlay Memory uz 10 MB
+Bridge
+Bridge nav sasniedzams
+atver datora / tālruņa lietotni
+Neizdevās sagatavot ekrānuzņēmumu
+Ekrānuzņēmumu pakalpojums nav pieejams
+Spēle nesniedza attēlu
+## 6
+JAUNS
+Saglabāts, izmantojot Wi-Fi!
+API aktīvi
+Noskenē QR vai atver šo adresi tajā pašā Wi-Fi un ievadi kodu
+Izmaiņas Switch konsolē stājas spēkā uzreiz.
+Aizvērt
+Tukšs
+Nospied [A], lai rediģētu
+Valodas
+Ierīce
+Valoda
+Pārbaudi interneta savienojumu
+Noskenē QR kodu, lai redzētu visas saites
+Cilne
+Overlay un šī lietotne tiek atjaunināti kopā; iestatījumi un atslēgas paliek.
+## 7
+Bezmaksas
+Bezsaiste
+{0} valodas
+vajadzīgs internets
+darbojas bez interneta
+Pats lasa visas rakstības
+API atslēga
+API atslēga (vietējam serverim tukša)
+Reģions
+Galapunkts
+Modelis (tukšs: automātiski)
+Saglabājamie vārdi (Link, Zelda...)
+atslēga nav vajadzīga
+dienas limits
+Tiešraides tulkošana
+Notīrīt
+Gaida Switch
+Switch savienots
+Nokopēts
+Tulkojumi parādīsies šeit, kad Switch būs atvērts TranslateNX.
+Switch iestatījumi
+Izmaiņas Switch konsolē stājas spēkā uzreiz.
+Overlay pašlaik nav savienots; izmaiņas stāsies spēkā pēc savienojuma.
+Kamēr šī lietotne darbojas, atver Switch konsolē TranslateNX overlay; tā iestatījumi parādīsies šeit.
+Switch konsolē vajadzīgs TranslateNX 2.5.0 vai jaunāks.
+Lietotnes valoda
+Sistēmas valoda
+Neizdevās palaist
+Nav atbildes
+Nepietiek kredīta
+Piemērots modelis nav atrasts, ieraksti modeļa nosaukumu
+Ievadi adresi
+Adresei jāsākas ar http:// vai https://
+API atslēga netiek sūtīta pa nešifrētu http://; izmanto https://
+pārbaudi reģionu
+Neizdevās atvērt portu {0}
+## 8
+Pauzēt lejupielādi
+Turpināt lejupielādi
+Lejupielāde pauzēta
+Lejupielādē
+Bezsaistes tulkošana šajā datorā nedarbojas
+Līdz lejupielādes beigām tiek izmantots Google
+Bezsaistes tulkošanas modeļi tiek lejupielādēti fonā ({0} MB, vienreiz). Vari turpināt tulkot.
+Bezsaistes modelis gatavs
+Bezsaistes modeli neizdevās lejupielādēt
+Tiks mēģināts vēlreiz automātiski.
+Gaida savienojumu
+Lasīšana
+Tīkls
+Nav instalēts
+Nepietiek vietas diskā (vajag {0} MB)
+Bezsaistes modelis nav lejupielādēts, un nav interneta savienojuma
+Ports {0} jau tiek izmantots. Iespējams, TranslateNX jau ir atvērts: aizver otru logu un mēģini vēlreiz.
+Vēlāk
+Pārbaudīt, atverot lietotni
+Jaunumi
+Lietotne aizvērsies un pati atkal atvērsies.
+Notiek instalēšana
+## 9
+Sākums
+Palaist
+Apturēt
+Bridge ir ieslēgts
+Pieskaries, lai palaistu
+Izmanto to pašu Wi-Fi, ko Switch
+Atļaut darbību fonā
+Atļaut
+Vēl nav tulkojumu
+Bridge palaists
+Bridge apturēts
+izmanto bezsaistes OCR
+izmanto bezmaksas tulkošanu
+Bezsaistes valodas pakotne gatava
+Bezsaistes valodas pakotne tiek lejupielādēta
+Neizdevās lejupielādēt bezsaistes valodas pakotni
+Savienojies ar internetu, lai to lejupielādētu
+Uztur Bridge darbībā, kad ekrāns ir izslēgts.
+## 10
+API atslēgas
+Mākoņa API
+OCR API
+Tulkošanas API
+Kino subtitri
+Savas krāsas lodziņš
+Kods
+Rediģēt tālrunī vai datorā, izmantojot Wi-Fi
+Atvērt
+Ievadi 6 ciparu kodu, kas redzams Switch ekrānā
+Nepareizs kods
+Saglabāts. Raksti, lai aizstātu, vai ievadi -, lai dzēstu
+Saglabāt izmaiņas
+Iestatījumi saglabāti!
+Bridge nav obligāts: bez tā Switch tulko ar tavām API atslēgām.
+Tulkojuma avots
+Atjauninājumi
+Pārbaudīt
+Pārbauda GitHub...
+Pašreizējā versija
+Tev ir jaunākā versija!
+Pieejams jauns atjauninājums!
+Tavi iestatījumi un API atslēgas tiek saglabātas.
+Atjaunināt tagad
+Atcelt
+Laidienā nav lejupielādējama faila
+Neizdevās instalēt atjauninājumu
+## 11
+Turiet šo lietotni atvērtu ekrānā: iPhone to aptur fonā.
+Bezsaistes tulkošanai vajadzīga iOS 18 vai jaunāka versija.
+Šai valodai bezsaistes tulkojums nav pieejams; tiek izmantots bezmaksas.
+Lejupielādēt valodas pakotni
+Jauno versiju instalē tāpat kā šo.

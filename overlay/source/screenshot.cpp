@@ -15,7 +15,8 @@
 // Tam ekran 1280x720 framebuffer açıldıktan SONRA ayrılır ve menüye dönerken serbest bırakılır ->
 // hem 1280x720 FB açılışı %100 sorunsuz olur hem de 512 KB tampon oturum boyunca asla parçalanmaz!
 namespace {
-    uint8_t*        g_permRawJpeg    = nullptr; // 512 KB (CAPSSC_JPEG_BUFFER_SIZE)
+    uint8_t*        g_permRawJpeg    = nullptr; // 512 KB (CAPSSC_JPEG_BUFFER_SIZE); bellek parçalıysa 384/256 KB
+    size_t          g_permRawCap     = 0;
     uint16_t*       g_permQSum       = nullptr; // CELLS * 4 * 2B (~41 KB)
     uint16_t*       g_permQCnt       = nullptr; // CELLS * 4 * 2B (~41 KB)
     uint32_t*       g_permStrokeSums = nullptr; // CELLS * 4B (~20 KB)
@@ -26,10 +27,16 @@ namespace {
 
     void initPermanentBuffers() {
         if (!g_permRawJpeg) {
-            g_permRawJpeg = static_cast<uint8_t*>(std::malloc(CAPSSC_JPEG_BUFFER_SIZE));
-            if (!g_permRawJpeg) {
+            auto tryAlloc = [](size_t n) {
+                g_permRawJpeg = static_cast<uint8_t*>(std::malloc(n));
+                g_permRawCap  = g_permRawJpeg ? n : 0;
+                return g_permRawJpeg != nullptr;
+            };
+            if (!tryAlloc(CAPSSC_JPEG_BUFFER_SIZE)) {
                 HttpClient::releaseIdleMemory();
-                g_permRawJpeg = static_cast<uint8_t*>(std::malloc(CAPSSC_JPEG_BUFFER_SIZE));
+                // Oyun kareleri genelde 100-300 KB: bitişik 512 KB yoksa daha küçük tampon hiç çalışmamaktan iyidir
+                if (!tryAlloc(CAPSSC_JPEG_BUFFER_SIZE) && !tryAlloc(384u * 1024u)) tryAlloc(256u * 1024u);
+                DebugLog::log("RAM", "Yakalama tamponu dar bellekte ayrildi: %zuKB", g_permRawCap / 1024u);
             }
         }
         if (!g_permQSum)       g_permQSum       = static_cast<uint16_t*>(std::malloc(static_cast<size_t>(FrameSignature::CELLS) * 4u * sizeof(uint16_t)));
@@ -42,7 +49,7 @@ namespace {
     }
 
     void freePermanentBuffers() {
-        if (g_permRawJpeg)    { std::free(g_permRawJpeg);    g_permRawJpeg    = nullptr; }
+        if (g_permRawJpeg)    { std::free(g_permRawJpeg);    g_permRawJpeg    = nullptr; g_permRawCap = 0; }
         if (g_permQSum)       { std::free(g_permQSum);       g_permQSum       = nullptr; }
         if (g_permQCnt)       { std::free(g_permQCnt);       g_permQCnt       = nullptr; }
         if (g_permStrokeSums) { std::free(g_permStrokeSums); g_permStrokeSums = nullptr; }
@@ -57,7 +64,7 @@ bool LiveCaptureScratch::allocate() {
     if (ready()) return true;
     initPermanentBuffers();
     rawJpeg    = g_permRawJpeg;
-    rawJpegCap = g_permRawJpeg ? CAPSSC_JPEG_BUFFER_SIZE : 0;
+    rawJpegCap = g_permRawCap;
     qSum       = g_permQSum;
     qCnt       = g_permQCnt;
     strokeSums = g_permStrokeSums;
@@ -89,6 +96,76 @@ namespace ScreenshotCapture {
 
 static std::mutex g_capsscMutex;
 static bool       g_capsscReady = false;
+
+// ─── Yakalama hatasından kendiliğinden toparlanma (g_capsscMutex altında) ───
+enum class CaptureFault { None, Memory, Service, Game };
+static CaptureFault g_lastFault     = CaptureFault::None;
+static Result       g_lastFaultRc   = 0;
+static int          g_failStreak    = 0;
+static u64          g_lastReopenNs  = 0;
+
+static bool reopenCapsscLocked(const char* why) {
+    const u64 nowNs = armTicksToNs(armGetSystemTick());
+    if (g_lastReopenNs != 0 && nowNs - g_lastReopenNs < 1'000'000'000ULL) return g_capsscReady;
+    g_lastReopenNs = nowNs;
+    if (g_capsscReady) {
+        capsscExit();
+        g_capsscReady = false;
+    }
+    smInitialize(); // sayaçlıdır; açıksa yalnızca sayaç artar
+    const Result rc = capsscInitialize();
+    smExit();
+    g_capsscReady = R_SUCCEEDED(rc);
+    DebugLog::log("CAP", "caps:sc yeniden acildi (%s, %d hata): rc=0x%08X", why, g_failStreak, rc);
+    if (!g_capsscReady) g_lastFaultRc = rc;
+    return g_capsscReady;
+}
+
+static bool captureGameLocked(uint8_t* buf, size_t cap, u64& outSize, u64 timeoutNs) {
+    outSize = 0;
+    if (!buf || cap == 0) {
+        g_lastFault = CaptureFault::Memory;
+        return false;
+    }
+    if (!g_capsscReady && !reopenCapsscLocked("kapali")) {
+        g_lastFault = CaptureFault::Service;
+        return false;
+    }
+    const Result rc = capsscCaptureJpegScreenShot(&outSize, buf, cap, ViLayerStack_ApplicationForDebug,
+                                                  static_cast<s64>(timeoutNs));
+    if (R_SUCCEEDED(rc) && outSize > 0 && outSize <= cap) {
+        if (g_failStreak >= 3) DebugLog::log("CAP", "Yakalama toparlandi (%d hatadan sonra)", g_failStreak);
+        g_failStreak = 0;
+        g_lastFault  = CaptureFault::None;
+        return true;
+    }
+    outSize       = 0;
+    g_lastFault   = CaptureFault::Game;
+    g_lastFaultRc = rc;
+    if (++g_failStreak == 1 || g_failStreak % 20 == 0) {
+        DebugLog::log("CAP", "Yakalama basarisiz (%d): rc=0x%08X tampon=%zuKB", g_failStreak, rc, cap / 1024u);
+    }
+    if (g_failStreak >= 3) reopenCapsscLocked("ust uste hata");
+    return false;
+}
+
+std::string lastCaptureError(bool english) {
+    std::lock_guard<std::mutex> lk(g_capsscMutex);
+    char buf[160];
+    const unsigned rc = static_cast<unsigned>(g_lastFaultRc);
+    if (g_lastFault == CaptureFault::Memory) {
+        return english ? "Not enough memory — set Overlay Memory to 10 MB"
+                       : "Ekran yakalamaya bellek yetmedi - Overlay Memory'yi 10 MB yap";
+    }
+    if (g_lastFault == CaptureFault::Service) {
+        std::snprintf(buf, sizeof(buf), english ? "Capture service unavailable (0x%X) — retrying"
+                                                : "Yakalama servisi açılamadı (0x%X), yeniden deneniyor...", rc);
+    } else {
+        std::snprintf(buf, sizeof(buf), english ? "The game gave no picture (0x%X) — retrying"
+                                                : "Oyun görüntü vermedi (0x%X), yeniden deneniyor...", rc);
+    }
+    return buf;
+}
 
 void init() {
     std::lock_guard<std::mutex> lk(g_capsscMutex);
@@ -151,31 +228,14 @@ static Screenshot captureInternal(bool allowDefaultFallback) {
     Screenshot result;
 
     std::lock_guard<std::mutex> lk(g_capsscMutex);
-    if (!g_capsscReady) {
-        return result;
-    }
-
     initPermanentBuffers();
-    const size_t bufSize = CAPSSC_JPEG_BUFFER_SIZE;
+    const size_t bufSize = g_permRawCap;
     uint8_t* rawBuf = g_permRawJpeg;
-    if (!rawBuf) {
-        DebugLog::log("CAP", "captureInternal kalici 512KB tampon yok!");
-        return result;
-    }
-
     u64 jpegSize = 0;
-    const u64 timeout = allowDefaultFallback ? 250000000ULL : 150000000ULL;
-    Result rc = capsscCaptureJpegScreenShot(&jpegSize, rawBuf, bufSize, ViLayerStack_ApplicationForDebug, timeout);
-
-    if (allowDefaultFallback && (R_FAILED(rc) || jpegSize == 0)) {
-        jpegSize = 0;
-        rc = capsscCaptureJpegScreenShot(&jpegSize, rawBuf, bufSize, ViLayerStack_Default, 250000000ULL);
-    }
-
-    if (R_FAILED(rc) || jpegSize == 0 || jpegSize > bufSize) {
-        DebugLog::log("CAP", "captureInternal capssc hatasi: rc=0x%08X size=%llu",
-                      rc, static_cast<unsigned long long>(jpegSize));
-        return result;
+    if (!captureGameLocked(rawBuf, bufSize, jpegSize, 250'000'000ULL)) {
+        if (!allowDefaultFallback || !rawBuf || !g_capsscReady) return result;
+        const Result rc = capsscCaptureJpegScreenShot(&jpegSize, rawBuf, bufSize, ViLayerStack_Default, 250'000'000LL);
+        if (R_FAILED(rc) || jpegSize == 0 || jpegSize > bufSize) return result;
     }
 
     // Kalıcı 512 KB tamponu sıfır kopya / sıfır malloc ile ödünç ver (OOM imkansız!)
@@ -191,28 +251,11 @@ Screenshot captureGameOnly() {
 
 bool captureGameOnlyInto(LiveCaptureScratch& scratch) {
     scratch.rawJpegLen = 0;
-    if (!scratch.rawJpeg || scratch.rawJpegCap < CAPSSC_JPEG_BUFFER_SIZE) {
-        return false;
-    }
-
     std::lock_guard<std::mutex> lk(g_capsscMutex);
-    if (!g_capsscReady) {
-        return false;
-    }
-
+    // Üst üste hatada oyuna daha uzun süre tanı (yükleme ekranı, yoğun sahne)
+    const u64 timeoutNs = (g_failStreak == 0) ? 150'000'000ULL : 300'000'000ULL;
     u64 jpegSize = 0;
-    Result rc = capsscCaptureJpegScreenShot(&jpegSize, scratch.rawJpeg, scratch.rawJpegCap,
-                                            ViLayerStack_ApplicationForDebug, 150000000ULL);
-    if (R_FAILED(rc) || jpegSize == 0 || jpegSize > scratch.rawJpegCap) {
-        static u64 s_lastLogNs = 0;
-        const u64 nowNs = armTicksToNs(armGetSystemTick());
-        if (nowNs - s_lastLogNs >= 3'000'000'000ULL) {
-            s_lastLogNs = nowNs;
-            DebugLog::log("CAP", "captureGameOnlyInto basarisiz: rc=0x%08X size=%llu",
-                          rc, static_cast<unsigned long long>(jpegSize));
-        }
-        return false;
-    }
+    if (!captureGameLocked(scratch.rawJpeg, scratch.rawJpegCap, jpegSize, timeoutNs)) return false;
     scratch.rawJpegLen = static_cast<size_t>(jpegSize);
     return true;
 }

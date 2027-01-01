@@ -1,0 +1,378 @@
+## 1
+Nastavení
+Vzhled
+Celá obrazovka
+Vybraná oblast
+Klasický seznam
+Oblast obrazovky
+Zkratka
+Cílový jazyk
+Jazyk rozhraní
+Styl rámečku
+Kino
+Vlastní barva
+Barva rámečku
+Barva textu
+Krytí
+Velikost textu
+Velikost rámečku
+Černá
+Tmavě modrá
+Tmavě šedá
+Tmavě fialová
+Tmavě zelená
+Bílá
+Automaticky
+Žlutá
+Modrá
+Zelená
+Malé
+Střední
+Velké
+Kompaktní
+Normální
+Nahoru
+Zap.
+Vyp.
+Vlastní
+Připojeno
+Připraveno
+PC / Telefon
+Překlad
+Živě
+Čeká se
+Adresa
+Nelze se připojit
+Denní limit vyčerpán
+Prázdná odpověď
+Neočekávaná odpověď
+Neplatný klíč API
+Přístup odepřen
+Překročen limit požadavků
+Neznámá chyba
+Stažení se nezdařilo
+Stažený soubor je poškozený
+Chyba serveru
+Původní text
+## 2
+Rychlost titulků
+Ihned
+Počkat a přeložit
+Paměť překladů
+Překládá, jakmile se objeví text.
+Počká, až bude text celý (doporučeno).
+## 3
+Dolů
+Vlevo
+Vpravo
+Test
+Obnovit
+Zbývající limity API
+Měsíc*
+zn.
+pož.
+Den*
+Testuje se...
+Neaktivní — bez limitu
+* DeepL je živě; ostatní se počítají v tomto zařízení.
+Aktivní
+Neaktivní
+Změnit
+Upravit
+Vybrat
+Zdroj
+Cloud
+Podržte 2 nebo 3 tlačítka najednou
+Podržte ~0,5 s pro uložení
+Čeká se na tlačítka...
+Koliduje se zkratkou UltraHand!
+Vyberte alespoň 2 tlačítka
+Zrušíte stiskem samotného [B]
+Nahrát vlastní zkratku
+Aktualizovat
+Nejnovější verze
+Nainstalovaná verze je novější!
+Na GitHubu zatím není novější verze
+OVL a NRO se aktualizují automaticky.
+Instaluje se OVL a NRO...
+Stahuje se aktualizace...
+Nevypínejte konzoli
+Aktualizace dokončena!
+Aktualizováno
+Chyba aktualizace
+Přeinstalovat
+Zavřít a znovu otevřít
+Zkusit znovu
+Okamžitý a živý překladač her pro Nintendo Switch
+Nápověda
+Kontakt a podpora
+Najít zařízení
+Konec
+Posun
+Zpět
+Na GitHubu zatím není žádná verze
+Aktualizace zrušena
+zkuste to později
+## 4
+Požadavky a paměť
+Povinné: Ultrahand > + > System > Overlay Memory = 10 MB
+Klasický seznam funguje i s 6 MB paměti.
+Zkratka ve hře
+Stiskem {0} ve hře ihned přeložíte obrazovku.
+Rámečky zůstanou, dokud znovu nestisknete {0}.
+Pokud se obrazovka změnila, stejný stisk přeloží nový text.
+Živý překlad
+Při hraní sám najde a přeloží nový text.
+V živém režimu {0} pozastaví nebo obnoví překlad.
+Dříve přeložený text se načte z SD karty, ihned a zdarma.
+Režimy překladu
+Položí překlad přes text na celé obrazovce.
+Přeloží jen oblast, kterou nakreslíte.
+Posuvný boční panel, který potřebuje málo paměti.
+Zobrazí nahoře originál a pod ním překlad.
+Ovládání editoru oblasti
+Levá páčka
+Pravá páčka
+Přesun
+Velikost
+Dotyk
+Kreslit
+Uložit
+Připojení telefonu / PC (nejrychlejší)
+Nejlepší výkon: text čte a překládá telefon nebo PC.
+Nainstalujte a spusťte TranslateNX v telefonu nebo PC ve stejné síti.
+V overlayi zvolte S PC / Telefonem; zařízení se najde samo.
+Po připojení můžete nastavení overlaye měnit i v telefonu nebo PC.
+Bezplatné limity API
+1 000 požadavků měsíčně zdarma (doporučené OCR).
+500 požadavků denně zdarma, bez karty.
+DeepL a Google Translate: 500 000 znaků měsíčně zdarma.
+## 5
+Zpět
+OK
+Nakreslete vlastní oblast
+Menu, inventář, cedule
+6 MB RAM / málo paměti
+Připojit
+Jak chcete překládat?
+Kdykoli to změníte v nabídce Připojení.
+S PC / Telefonem
+Doporučeno
+Jen Switch (cloud)
+Vyžaduje klíč API
+Rychle, zdarma, bez klíče API.
+Běží přímo na Switchi (Vision / DeepL).
+Najít v síti
+Hledat znovu
+Wi-Fi Switche není připojena
+Aplikace PC / Telefon běží
+Otevřete aplikaci Bridge v PC / Telefonu
+Prohledává se síť...
+Nalezeno
+vyberte pro připojení
+Žádné zařízení nenalezeno
+stejná Wi-Fi?
+Použít cloudový režim
+Otestovat připojení
+Žádné spárované zařízení
+stiskněte Najít zařízení
+Samo se připojí ke spuštěné aplikaci v PC nebo telefonu.
+Vlastní zkratka
+Nahrát
+Přednastavené zkratky
+Vymazáno!
+záznamů
+Chování titulků
+Vymazat paměť
+Nepřekládaná jména nastavíte v aplikaci PC / Telefon.
+Klíče zadejte v aplikaci TranslateNX (hbmenu).
+Celá obrazovka vyžaduje Overlay Memory 10 MB!
+Uložit a přeložit
+Uložit oblast
+Na obrazovce není text
+Zpět na seznam
+Skrýt
+Seznam
+Detail
+Hra
+Přejet doleva
+Připojování k Bridge
+Překládá se...
+Chyba překladu
+Čte se text...
+Pozastaveno
+Pokračovat
+Pozastavit
+Přeložit znovu nebo skrýt
+Stiskněte {0} pro překlad
+Upozornění na paměť
+Overlay Memory je příliš malá!
+Zjištěná paměť
+Volná paměť
+Nutné pro celou obrazovku
+Jak to opravit
+V UltraHand stiskněte [+] > System > Overlay Memory, nastavte 10 MB a restartujte.
+Přepnout na klasický seznam (málo RAM)
+Pokračovat s klasickým seznamem (málo RAM)
+Nepřipojeno
+Překlad zkratkou
+Cíl
+Oblast
+Málo paměti
+Pro celou obrazovku nastavte v UltraHand 10 MB
+nebo použijte klasický seznam.
+Zastavuje se...
+Snímek obrazovky je prázdný
+Vypršel čas
+obrázek může být příliš velký
+Služba není dostupná
+Na obrázku není text
+Chybí klíč API
+Neplatný požadavek
+zkontrolujte klíč API
+zkontrolujte jazyk
+je API zapnuté?
+obnoví se zítra
+Překlad zrušen
+Nepodporovaná dvojice jazyků
+Text je příliš dlouhý
+Řádek se nepodařilo přeložit
+zkouší se znovu
+Měsíční limit vyčerpán
+Nedostatek paměti
+nastavte Overlay Memory na 10 MB
+Bridge
+Bridge není dostupný
+otevřete aplikaci v PC / Telefonu
+Snímek obrazovky nelze připravit
+Služba snímání není dostupná
+Hra neposkytla obraz
+## 6
+NOVÉ
+Uloženo přes Wi-Fi!
+Aktivní API
+Naskenujte QR, nebo otevřete tuto adresu ve stejné Wi-Fi a zadejte kód
+Změny se na Switchi projeví ihned.
+Zavřít
+Prázdné
+Upravte stiskem [A]
+Jazyky
+Zařízení
+Jazyk
+Zkontrolujte připojení k internetu
+Všechny odkazy najdete přes QR kód
+Karta
+Overlay a aplikace se aktualizují společně; nastavení a klíče zůstanou.
+## 7
+Zdarma
+Offline
+Jazyky: {0}
+vyžaduje internet
+funguje offline
+Sám rozpozná každé písmo
+Klíč API
+Klíč API (u místního serveru prázdné)
+Oblast
+Koncový bod
+Model (prázdné: automaticky)
+Ponechat jména (Link, Zelda...)
+bez klíče
+denní limit
+Živý překlad
+Vymazat
+Čeká se na Switch
+Switch připojen
+Zkopírováno
+Překlady se zde objeví po otevření TranslateNX na Switchi.
+Nastavení Switche
+Změny se na Switchi použijí ihned.
+Overlay teď není připojen; změny se použijí po připojení.
+Otevřete na Switchi overlay TranslateNX, když tato aplikace běží; jeho nastavení se objeví zde.
+Vyžaduje TranslateNX 2.5.0 nebo novější na Switchi.
+Jazyk aplikace
+Jazyk systému
+Nelze spustit
+Žádná odpověď
+Nedostatečný kredit
+Vhodný model nenalezen, napište jeho název
+Zadejte adresu
+Adresa musí začínat http:// nebo https://
+Klíč API se neposílá přes nešifrované http://; použijte https://
+zkontrolujte oblast
+Port {0} nelze otevřít
+## 8
+Pozastavit stahování
+Pokračovat ve stahování
+Stahování pozastaveno
+Stahuje se
+Offline překlad na tomto počítači nefunguje
+Do konce stahování se používá Google
+Modely offline překladu se stahují na pozadí ({0} MB, jen jednou). Můžete dál překládat.
+Offline model připraven
+Offline model nelze stáhnout
+Zkusí se to znovu automaticky.
+Čeká se na připojení
+Čtení
+Síť
+Nenainstalováno
+Málo místa na disku (potřeba {0} MB)
+Offline model není stažen a chybí připojení k internetu
+Port {0} je obsazen. TranslateNX už možná běží: zavřete druhé okno a zkuste to znovu.
+Později
+Kontrolovat při spuštění aplikace
+Novinky
+Aplikace se zavře a sama se znovu otevře.
+Instaluje se
+## 9
+Domů
+Spustit
+Zastavit
+Bridge běží
+Klepnutím spustíte
+Použijte stejnou Wi-Fi jako Switch
+Povolit běh na pozadí
+Povolit
+Zatím žádné překlady
+Bridge spuštěn
+Bridge zastaven
+používá se offline OCR
+používá se bezplatný překlad
+Offline jazykový balíček připraven
+Stahuje se offline jazykový balíček
+Offline jazykový balíček nelze stáhnout
+Pro stažení se připojte k internetu
+Udržuje Bridge v chodu při vypnuté obrazovce.
+## 10
+Klíče API
+Cloudové API
+API pro OCR
+API pro překlad
+Kinotitulek
+Rámeček vlastní barvy
+Kód
+Upravit přes Wi-Fi z telefonu nebo PC
+Otevřít
+Zadejte 6místný kód zobrazený na Switchi
+Špatný kód
+Uloženo. Napište nový, nebo zadejte - pro smazání
+Uložit změny
+Nastavení uloženo!
+Bridge je volitelný: bez něj Switch překládá s vašimi klíči API.
+Zdroj překladu
+Aktualizace
+Zkontrolovat
+Kontroluje se GitHub...
+Současná verze
+Máte nejnovější verzi!
+Je k dispozici nová aktualizace!
+Nastavení a klíče API zůstanou zachovány.
+Aktualizovat
+Zrušit
+Verze neobsahuje soubor ke stažení
+Aktualizaci nelze nainstalovat
+## 11
+Nechte tuto aplikaci otevřenou na obrazovce: iPhone ji na pozadí zastaví.
+Offline překlad vyžaduje iOS 18 nebo novější.
+Offline překlad není pro tento jazyk k dispozici; použije se bezplatný.
+Stáhnout jazykový balíček
+Nová verze se instaluje stejným způsobem jako tato.

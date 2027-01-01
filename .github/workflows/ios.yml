@@ -1,3 +1,4 @@
+# iPhone uygulamasını derler: Actions > iPhone > Run workflow. Çıkan TranslateNX_iPhone.ipa sürüm dosyalarına eklenir.
 name: iPhone
 
 on:

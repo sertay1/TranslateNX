@@ -1,6 +1,8 @@
 #pragma once
 #include "http_client.hpp"
+#include "version.hpp"
 #include <cJSON.h>
+#include <switch.h>
 #include <minizip/unzip.h>
 #include <sys/stat.h>
 #include <atomic>
@@ -12,7 +14,7 @@
 
 namespace Updater {
 
-static constexpr const char* CURRENT_VERSION = "2.0.0";
+static constexpr const char* CURRENT_VERSION = TNX_VERSION;
 static constexpr const char* GITHUB_LATEST_API = "https://api.github.com/repos/sertay1/TranslateNX/releases/latest";
 static constexpr const char* TEMP_ZIP_PATH = "sdmc:/config/translate/update.zip";
 
@@ -25,6 +27,9 @@ struct ReleaseInfo {
     std::string zipUrl;
     std::string ovlUrl;
     std::string nroUrl;
+    std::string zipSha256;       // GitHub'ın yayımladığı dosya özeti ("sha256:..."); yoksa boş
+    std::string ovlSha256;
+    std::string nroSha256;
     std::string errorMsgTR;
     std::string errorMsgEN;
 };
@@ -133,25 +138,51 @@ inline bool replaceFileAtomic(const std::string& tmpPath, const std::string& des
     return true;
 }
 
+// İnen dosyanın SHA-256 özetini GitHub'ın bildirdiği özetle karşılaştırır (özet yoksa geçer: TLS zaten zorunlu)
+inline bool matchesSha256(const std::string& path, const std::string& expectedHex) {
+    if (expectedHex.empty()) return true;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    Sha256Context ctx;
+    sha256ContextCreate(&ctx);
+    char buf[8192];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) sha256ContextUpdate(&ctx, buf, n);
+    const bool readOk = std::ferror(f) == 0;
+    std::fclose(f);
+    u8 hash[SHA256_HASH_SIZE];
+    sha256ContextGetHash(&ctx, hash);
+    char hex[SHA256_HASH_SIZE * 2 + 1];
+    for (size_t i = 0; i < SHA256_HASH_SIZE; ++i) std::snprintf(hex + i * 2, 3, "%02x", hash[i]);
+    return readOk && expectedHex == hex;
+}
+
+// Aynı sürümde PC uygulamasının ZIP'i de durabilir (TranslateNX_PC_x.y.z.zip); Switch onu indirmemeli
+inline bool isCompanionZip(std::string name) {
+    for (char& c : name) c = (char)std::tolower((unsigned char)c);
+    return name.find("_pc") != std::string::npos || name.find("windows") != std::string::npos ||
+           name.find("android") != std::string::npos;
+}
+
 inline ReleaseInfo checkLatestRelease() {
     ReleaseInfo info;
     auto resp = HttpClient::get(GITHUB_LATEST_API, {
-        "User-Agent: TranslateNX/2.0.0",
+        "User-Agent: " TNX_USER_AGENT,
         "Accept: application/vnd.github+json"
     });
     if (!resp.ok()) {
         if (resp.statusCode == 404) {
             info.errorMsgTR = "GitHub'da henüz yayınlanmış sürüm (Release) bulunamadı.";
-            info.errorMsgEN = "No published GitHub release found yet.";
+            info.errorMsgEN = "No GitHub release yet";
         } else if (resp.statusCode == 403) {
             info.errorMsgTR = "GitHub API istek limiti doldu, biraz sonra tekrar dene.";
-            info.errorMsgEN = "GitHub API rate limit reached, try again later.";
+            info.errorMsgEN = "GitHub: Request limit exceeded — try again later";
         } else if (resp.statusCode == 0) {
             info.errorMsgTR = "GitHub'a bağlanılamadı: " + resp.errorStr;
-            info.errorMsgEN = "Could not connect to GitHub: " + resp.errorStr;
+            info.errorMsgEN = "GitHub: Could not connect — " + resp.errorStr;
         } else {
             info.errorMsgTR = "GitHub Hatası: HTTP " + std::to_string(resp.statusCode);
-            info.errorMsgEN = "GitHub Error: HTTP " + std::to_string(resp.statusCode);
+            info.errorMsgEN = "GitHub: HTTP " + std::to_string(resp.statusCode);
         }
         return info;
     }
@@ -159,7 +190,7 @@ inline ReleaseInfo checkLatestRelease() {
     cJSON* root = cJSON_Parse(resp.body.c_str());
     if (!root) {
         info.errorMsgTR = "GitHub yanıtı çözümlenemedi.";
-        info.errorMsgEN = "Failed to parse GitHub response.";
+        info.errorMsgEN = "GitHub: Unexpected response";
         return info;
     }
 
@@ -186,12 +217,20 @@ inline ReleaseInfo checkLatestRelease() {
             if (!name || !cJSON_IsString(name) || !url || !cJSON_IsString(url)) continue;
             std::string nm = name->valuestring;
             std::string dl = url->valuestring;
-            if (endsWithCaseInsensitive(nm, ".zip") && info.zipUrl.empty()) {
+            std::string sha;
+            cJSON* digest = cJSON_GetObjectItem(a, "digest");
+            if (digest && cJSON_IsString(digest) && std::strncmp(digest->valuestring, "sha256:", 7) == 0) {
+                sha = digest->valuestring + 7;
+            }
+            if (endsWithCaseInsensitive(nm, ".zip") && info.zipUrl.empty() && !isCompanionZip(nm)) {
                 info.zipUrl = dl;
+                info.zipSha256 = sha;
             } else if (endsWithCaseInsensitive(nm, ".ovl") && info.ovlUrl.empty()) {
                 info.ovlUrl = dl;
+                info.ovlSha256 = sha;
             } else if (endsWithCaseInsensitive(nm, ".nro") && info.nroUrl.empty()) {
                 info.nroUrl = dl;
+                info.nroSha256 = sha;
             }
         }
     }
@@ -199,12 +238,12 @@ inline ReleaseInfo checkLatestRelease() {
 
     if (info.latestVersion.empty()) {
         info.errorMsgTR = "Sürüm etiketi bulunamadı.";
-        info.errorMsgEN = "Version tag not found.";
+        info.errorMsgEN = "GitHub: Unexpected response";
         return info;
     }
     if (info.zipUrl.empty() && info.ovlUrl.empty() && info.nroUrl.empty()) {
         info.errorMsgTR = "Release içinde indirilebilir .zip / .ovl bulunamadı.";
-        info.errorMsgEN = "No downloadable .zip / .ovl found in release.";
+        info.errorMsgEN = "No downloadable file in the release";
         return info;
     }
 
@@ -317,7 +356,7 @@ inline InstallResult downloadAndInstall(const ReleaseInfo& info,
     InstallResult res;
     if (info.isOlderRelease || (!info.latestVersion.empty() && isNewerVersion(CURRENT_VERSION, info.latestVersion))) {
         res.errorMsgTR = "Yüklü sürüm GitHub'daki son sürümden daha yeni; eski sürüme dönülemez.";
-        res.errorMsgEN = "Installed version is newer than the latest GitHub release.";
+        res.errorMsgEN = "Installed version is newer!";
         return res;
     }
     ensureParentDirs(TEMP_ZIP_PATH);
@@ -326,10 +365,17 @@ inline InstallResult downloadAndInstall(const ReleaseInfo& info,
         if (stageOut) stageOut->store(1, std::memory_order_release);
         std::string err;
         if (!HttpClient::downloadToFile(info.zipUrl, TEMP_ZIP_PATH, progressPct, err, {
-                "User-Agent: TranslateNX/2.0.0"
+                "User-Agent: " TNX_USER_AGENT
             })) {
             res.errorMsgTR = "İndirme başarısız: " + err;
             res.errorMsgEN = "Download failed: " + err;
+            return res;
+        }
+
+        if (!matchesSha256(TEMP_ZIP_PATH, info.zipSha256)) {
+            std::remove(TEMP_ZIP_PATH);
+            res.errorMsgTR = "İndirilen dosya doğrulanamadı (SHA-256 uyuşmuyor).";
+            res.errorMsgEN = "The downloaded file is damaged (SHA-256)";
             return res;
         }
 
@@ -340,7 +386,7 @@ inline InstallResult downloadAndInstall(const ReleaseInfo& info,
         if (!uf) {
             std::remove(TEMP_ZIP_PATH);
             res.errorMsgTR = "ZIP arşivi açılamadı.";
-            res.errorMsgEN = "Failed to open ZIP archive.";
+            res.errorMsgEN = "The downloaded file is damaged (ZIP)";
             return res;
         }
 
@@ -392,12 +438,12 @@ inline InstallResult downloadAndInstall(const ReleaseInfo& info,
 
         if (HttpClient::isCancelled()) {
             res.errorMsgTR = "Güncelleme iptal edildi.";
-            res.errorMsgEN = "Update cancelled.";
+            res.errorMsgEN = "Update cancelled";
             return res;
         }
         if (!res.updatedOvl && !res.updatedNro) {
             res.errorMsgTR = "ZIP içinde .ovl veya .nro dosyası kurulamadı.";
-            res.errorMsgEN = "Could not install .ovl or .nro from ZIP.";
+            res.errorMsgEN = "Could not install the update";
             return res;
         }
         res.ok = true;
@@ -410,8 +456,8 @@ inline InstallResult downloadAndInstall(const ReleaseInfo& info,
     if (!info.ovlUrl.empty()) {
         std::string tmp = "sdmc:/switch/.overlays/translatenx.ovl.tmp";
         ensureParentDirs(tmp);
-        if (HttpClient::downloadToFile(info.ovlUrl, tmp, progressPct, err, {"User-Agent: TranslateNX/2.0.0"})) {
-            if (validateSwitchBinary(tmp, true) && replaceFileAtomic(tmp, "sdmc:/switch/.overlays/translatenx.ovl")) {
+        if (HttpClient::downloadToFile(info.ovlUrl, tmp, progressPct, err, {"User-Agent: " TNX_USER_AGENT})) {
+            if (matchesSha256(tmp, info.ovlSha256) && validateSwitchBinary(tmp, true) && replaceFileAtomic(tmp, "sdmc:/switch/.overlays/translatenx.ovl")) {
                 res.updatedOvl = true;
             } else {
                 std::remove(tmp.c_str());
@@ -422,8 +468,8 @@ inline InstallResult downloadAndInstall(const ReleaseInfo& info,
         const std::string nroDest = "sdmc:/switch/TranslateNX/TranslateNX.nro";
         std::string tmp = nroDest + ".tmp";
         ensureParentDirs(tmp);
-        if (HttpClient::downloadToFile(info.nroUrl, tmp, progressPct, err, {"User-Agent: TranslateNX/2.0.0"})) {
-            if (validateSwitchBinary(tmp, false) && replaceFileAtomic(tmp, nroDest)) {
+        if (HttpClient::downloadToFile(info.nroUrl, tmp, progressPct, err, {"User-Agent: " TNX_USER_AGENT})) {
+            if (matchesSha256(tmp, info.nroSha256) && validateSwitchBinary(tmp, false) && replaceFileAtomic(tmp, nroDest)) {
                 res.updatedNro = true;
                 if (fileExists("sdmc:/switch/TranslateNX.nro")) {
                     std::remove("sdmc:/switch/TranslateNX.nro");
@@ -436,7 +482,7 @@ inline InstallResult downloadAndInstall(const ReleaseInfo& info,
 
     if (!res.updatedOvl && !res.updatedNro) {
         res.errorMsgTR = "Güncelleme indirilemedi: " + err;
-        res.errorMsgEN = "Could not download update: " + err;
+        res.errorMsgEN = "Download failed: " + err;
         return res;
     }
     res.ok = true;

@@ -1,4 +1,4 @@
-<h1 align="center">TranslateNX</h1>
+<h1 align="center">TranslateNX V2.5.0</h1>
 
 <div align="center">
   <img src="assets/logo.png" alt="TranslateNX Logo" width="200">
@@ -7,11 +7,11 @@
 ---
 
 <p align="center">
-  <b>(EN)</b> TranslateNX is a standalone real-time translation overlay for the Nintendo Switch — no PC or phone required. It seamlessly reads text directly from your games and translates it on-the-fly with custom hotkeys, smart live auto-translate, and 100+ languages, breaking language barriers without needing any game-specific patches or mods.
+  <b>(EN)</b> TranslateNX is a standalone real-time translation overlay for the Nintendo Switch. It works on its own with free API keys, or — optionally — with a PC, Mac, Android phone or iPhone on the same Wi-Fi for faster translation without API keys. It seamlessly reads text directly from your games and translates it on-the-fly with custom hotkeys, smart live auto-translate, and 100+ languages, breaking language barriers without needing any game-specific patches or mods.
 </p>
 
 <p align="center">
-  <b>(TR)</b> TranslateNX, Nintendo Switch için harici bilgisayar veya telefon gerektirmeyen anlık oyun içi çeviri aracıdır. Oyunlardaki metinleri doğrudan okuyup özel kısayollar, akıllı canlı çeviri ve 100+ dil desteğiyle anında çevirerek, oyun yamalarına veya modlarına ihtiyaç duymadan dil engellerini ortadan kaldırır.
+  <b>(TR)</b> TranslateNX, Nintendo Switch için anlık oyun içi çeviri aracıdır. Ücretsiz API anahtarlarıyla tek başına çalışır; istenirse aynı Wi-Fi'daki bir PC, Mac, Android telefon veya iPhone ile, API anahtarı gerekmeden daha hızlı çeviri yapar. Oyunlardaki metinleri doğrudan okuyup özel kısayollar, akıllı canlı çeviri ve 100+ dil desteğiyle anında çevirerek, oyun yamalarına veya modlarına ihtiyaç duymadan dil engellerini ortadan kaldırır.
 </p>
 
 <div align="center">
@@ -24,19 +24,20 @@
   <img src="assets/TranslateNXBanner.png" alt="Nintendo Switch OLED running TranslateNX on a gaming desk" width="1000">
 </p>
 
-<a name="en-setup-and-usage-guide"></a>
 ---
 
 ## (EN) Setup and Usage Guide
 
-### ✨ Features & What's New in V2.0.0
+### ✨ Features & What's New
 
 * **Real-Time In-Game Translation:** Trigger instant translation directly inside any game using your hotkey (default `L3 + R3`, or record any 2–3 button combo) without opening the menu or needing game mods.
 * **Smart Live Auto-Translate:** Automatically detects new dialogue while you play, with motion filtering and a persistent local translation cache to save your API quota.
 * **3 Display Modes:** **Full Screen** (in-place boxes over game text), **Selected Area** (custom subtitle/dialogue region), and **Classic List** (touch-scrollable side panel that also works on 6 MB RAM).
+* **Original + Translation:** Turn on **Appearance > Original Text** to see the original on top and its translation below it, handy for learning a language.
 * **102 Languages & Universal Font:** Auto-detects the game's source language and translates into 102 target languages with bundled `unifont.bin` fallback (57,086 BMP glyphs) plus Arabic/Persian/Urdu/Hebrew RTL shaping — no missing-glyph boxes.
+* **Interface in 41 Languages:** The overlay, the `TranslateNX.nro` app, the Wi-Fi panel and the PC / Mac / Android / iPhone apps are available in English, Türkçe, Azərbaycanca, Bahasa Indonesia, Bahasa Melayu, Català, Čeština, Dansk, Deutsch, Eesti, Español, Filipino, Français, Hrvatski, Italiano, Latviešu, Lietuvių, Magyar, Nederlands, Norsk, Polski, Português, Română, Slovenčina, Slovenščina, Suomi, Svenska, Tiếng Việt, Ελληνικά, Български, Русский, Српски, Українська, العربية, فارسی, हिन्दी, ไทย, 日本語, 한국어, 简体中文 and 繁體中文. It starts in English; choose your language under UI Language.
 * **Multiple Service Options:** Supports Google Cloud Vision, OCR.space, DeepL, Google Cloud Translate, and MyMemory, with live Active/Inactive key testing, per-key quota tracking, and instant `config.ini` reload without rebooting UltraHand.
-* **Companion App (`TranslateNX.nro`) & Wi-Fi QR Panel:** Full Switch touchscreen support (tap & finger-drag scrolling), all 102 language flags, custom hotkey recorder, live overlay appearance preview, passwordless local Wi-Fi QR dashboard for editing keys from phone/PC, and a built-in GitHub auto-updater in both the overlay and NRO app.
+* **Companion App (`TranslateNX.nro`) & Wi-Fi QR Panel:** Full Switch touchscreen support (tap & finger-drag scrolling), all 102 language flags, custom hotkey recorder, live overlay appearance preview, code-protected local Wi-Fi QR dashboard for editing keys from phone/PC, and a built-in GitHub auto-updater in both the overlay and NRO app.
 
 <div align="center">
   <img src="assets/TranslateNX4EN.png" alt="TranslateNX Screenshot" width="1000">
@@ -54,7 +55,7 @@ Make sure your Switch meets these minimum versions and memory setting before ins
 
 1. Open the Ultrahand menu.
 2. Press `+` to open settings, then go to **System**.
-3. Set **Overlay Memory** to **10 MB**.
+3. Set **Overlay Memory** to **10 MB** and reboot your console.
 
 ### 💾 Step 2: Installation
 
@@ -73,7 +74,7 @@ You can download and install **TranslateNX** directly on your Switch via the [HB
 **Method 2: Manual Installation**
 You can install the application by downloading it on your computer and transferring it to your SD card:
 
-* Download `TranslateNX_2.0.0.zip` from the [latest release](https://github.com/sertay1/TranslateNX/releases), extract it, and drag all contents directly to the root of your SD card (the files are already placed in their correct paths):
+* Download `TranslateNX_2.5.0.zip` from the [latest release](https://github.com/sertay1/TranslateNX/releases), extract it, and drag all contents directly to the root of your SD card (the files are already placed in their correct paths):
   * `switch/.overlays/translatenx.ovl`
   * `switch/TranslateNX/TranslateNX.nro`
   * `config/translate/unifont.bin`
@@ -121,7 +122,9 @@ Built right into TranslateNX with no API key required. Simply select it in Setti
 
 You can enter your API keys using either of these methods:
 
-* **Wi-Fi QR:** Open **TranslateNX** from Hbmenu, select **Wi-Fi / QR Dashboard**, and scan the QR code from your phone or PC on the same Wi-Fi to paste your keys effortlessly — or enter them directly on Switch using the touchscreen / on-screen keyboard. You can also press `X` to live-test your keys and check remaining quotas right away.
+* **Method 1 (Via Switch / Wi-Fi QR — Easiest):** Open **TranslateNX** from Hbmenu, select **Wi-Fi / QR Dashboard**, and scan the QR code from your phone or PC on the same Wi-Fi to paste your keys effortlessly — or enter them directly on Switch using the touchscreen / on-screen keyboard. You can also press `X` to live-test your keys and check remaining quotas right away.
+* **Method 2 (From the overlay, without leaving the game):** Open **Translate Source > API Keys** in the overlay and scan the QR code shown there. The page works only while that screen is open. If you use the PC / phone app, you can also send the keys from its **Switch settings** page with the 6-digit code on that screen.
+* **Method 3 (Via PC):** Connect your Switch to your PC, edit `SD:/config/translate/config.ini`, paste your API keys next to the respective fields, and save. The overlay detects changes live without rebooting UltraHand.
 
 ### 🎮 Step 5: How to Use
 
@@ -131,26 +134,49 @@ You can enter your API keys using either of these methods:
 4. **Start Translating:** Choose **Translate** (triggers whenever you press your in-game hotkey) or **Live Translate** (automatically detects and translates new dialogue). Press your hotkey again anytime to hide or re-translate.
 5. **Stay Updated:** Open the **Update** section in either the overlay or `TranslateNX.nro` to download and install new releases directly from GitHub while keeping your `config.ini` safe.
 
+### 🖥️ Optional: PC / Phone Bridge
+
+The bridge moves OCR and translation to a PC, Mac, Android phone or iPhone on the same Wi-Fi. No API key is needed.
+
+1. **PC:** download `TranslateNX_PC.exe` and double-click it; there is nothing to extract or install (the first start takes a few seconds longer). **Mac** (Apple silicon, macOS 14 or later): open `TranslateNX_Mac.dmg` and drag TranslateNX to **Applications**. macOS blocks the first start because the app is not signed by Apple: allow it once under **System Settings > Privacy & Security > Open Anyway**. **Android:** install `TranslateNX_Android.apk`, open it and tap **Start**. **iPhone / iPad** (iOS 17.4 or later): install `TranslateNX_iPhone.ipa` from a computer with [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io), turn on **Settings > Privacy & Security > Developer Mode**, trust your account under **Settings > General > VPN & Device Management**, open the app and allow local network access. Keep the app open on the screen while you play: iOS stops it in the background. With a free Apple account the app has to be refreshed every 7 days. On Windows, allow it through the firewall for **private networks**.
+2. In the TranslateNX overlay choose **With PC / Phone**. The bridge is found automatically.
+3. Choose **Free** (Google, needs internet), **Offline** (no internet; on PC the models download by themselves on first start, about 820 MB, once; on iPhone it needs iOS 18 or later and uses Apple's language packs) or **API** (your own key) for translation.
+4. Names that should stay as they are (`Link, Zelda`) go into the **names not to translate** field.
+5. While connected you can change the overlay settings (target language, screen area, hotkey, subtitle speed, box style, colors, font size, interface language) from the app under **Switch settings**. Changes reach the Switch within a few seconds. API keys can be sent too: open **Translate Source > API Keys** in the overlay and type the code shown there into the app. Saved keys are never shown in the app.
+6. **Updates:** when a new release is published on GitHub, the app tells you as it opens and installs it only if you choose **Update Now**. On PC the app closes and opens again by itself; on Android the phone asks you to confirm the installation; on iPhone the release page opens and you install the new version the same way as before. You can check by hand or turn the check off under **Settings > Updates**.
+
+**This is the fastest way to use TranslateNX:** the PC or phone does the heavy work. It is optional; without a bridge the Switch translates directly with your own API keys.
+
+Under **API** in the bridge you can also use DeepL, Google Cloud, Microsoft Azure, MyMemory, Gemini, OpenAI, Claude, Groq, DeepSeek, Mistral, OpenRouter, or your own OpenAI-compatible server (Ollama, LM Studio). For OCR: Google Vision, OCR.space or Azure Vision. Leave the model empty to pick a fast one automatically.
+
+*The bridge has no password and only accepts devices on your local network. Do not run it on public Wi-Fi.*
+
+### 🛠️ Troubleshooting
+
+* **"Certificate check failed":** the console clock is probably wrong. Fix the date in System Settings. As a last resort add `tls_verify=off` to `config.ini`; this lets others on the network intercept your API keys, and updates always stay verified.
+* **Logs:** `SD:/config/translate/` contains the log files.
+
 ---
 
 ## 🔗 Contact and Support
 
-| Links | QR Code |
-| :--- | :--- |
-| **All Links:** [My Linktree](https://linktr.ee/yamanx) | <a href="https://linktr.ee/yamanx"><img src="assets/qr_SertAyTumLinkler.png" width="120"/></a> |
+* **All Links & Support:** [linktr.ee/sertay](https://linktr.ee/sertay)
+* **Instagram:** `@cilsertay` · **YouTube:** `@SertAy` · **TikTok:** `@cilsertay` · **Discord:** `sertay`
 
 ---
 
 ## (TR) Kurulum ve Kullanım Rehberi
 
-### ✨ Özellikler ve V2.0.0 Yenilikleri
+### ✨ Özellikler ve Yenilikler
 
 * **Oyun İçi Anlık Çeviri:** Menü açmadan doğrudan oyundayken kısayolunuzla (varsayılan `L3 + R3`, veya kendi kaydedeceğiniz 2–3 tuşlu özel kombinasyon) ekrandaki metni oyun modu gerekmeden anında çevirin.
 * **Akıllı Canlı Çeviri:** Oyun oynarken yeni diyalogları otomatik algılar; hareket filtresi ve kalıcı yerel çeviri önbelleği sayesinde API kotanızı korur.
 * **3 Görüntüleme Modu:** **Tam Ekran** (oyun metinlerinin üstüne yerinde kutular), **Seçili Alan** (özel altyazı/diyalog bölgesi) ve **Klasik Liste** (6 MB RAM'de de çalışan dokunmatik kaydırılabilir yan panel).
+* **Orijinal + Çeviri:** **Görünüm > Orijinal Metin** açıkken orijinal yazı üstte, çevirisi altında görünür; dil öğrenenler için.
 * **102 Dil ve Evrensel Font:** Oyunun kaynak dilini otomatik algılar ve 102 hedef dile çevirir; dahili `unifont.bin` (57.086 BMP glifi) + Arapça/Farsça/Urduca/İbranice RTL desteği sayesinde tüm alfabeler kare/çarpı olmadan okunur.
+* **41 Dilde Arayüz:** Overlay, `TranslateNX.nro`, Wi-Fi paneli; PC, Mac, Android ve iPhone uygulamaları 41 dilde kullanılabilir (Türkçe, İngilizce, Almanca, Arapça, Azerice, Bulgarca, Çekçe, Çince (Basitleştirilmiş ve Geleneksel), Danca, Endonezce, Estonca, Farsça, Felemenkçe, Filipince, Fince, Fransızca, Hintçe, Hırvatça, İspanyolca, İsveççe, İtalyanca, Japonca, Katalanca, Korece, Lehçe, Letonca, Litvanca, Macarca, Malayca, Norveççe, Portekizce, Romence, Rusça, Sırpça, Slovakça, Slovence, Tayca, Ukraynaca, Vietnamca ve Yunanca). İlk kurulumda İngilizce başlar; dilini Arayüz Dili ayarından seçebilirsin.
 * **Çoklu Servis Seçeneği:** Google Cloud Vision, OCR.space, DeepL, Google Cloud Translate ve MyMemory destekler; canlı Aktif/Pasif anahtar testi, anahtar bazlı kalan kota takibi ve UltraHand'i yeniden başlatmadan anlık `config.ini` yenileme içerir.
-* **Gelişmiş Yardımcı Uygulama (`TranslateNX.nro`) ve Wi-Fi QR Paneli:** Tam Switch dokunmatik ekran desteği (dokunma + parmakla akıcı kaydırma), 102 dil bayrağı, özel kısayol kaydedici, canlı görünüm önizlemesi, telefon/PC'den şifresiz yerel Wi-Fi QR paneli ve hem overlay hem NRO içinde tek tuşla GitHub otomatik güncelleyici.
+* **Gelişmiş Yardımcı Uygulama (`TranslateNX.nro`) ve Wi-Fi QR Paneli:** Tam Switch dokunmatik ekran desteği (dokunma + parmakla akıcı kaydırma), 102 dil bayrağı, özel kısayol kaydedici, canlı görünüm önizlemesi, telefon/PC'den kod korumalı yerel Wi-Fi QR paneli ve hem overlay hem NRO içinde tek tuşla GitHub otomatik güncelleyici.
 
 <div align="center">
   <img src="assets/TranslateNX4TR.png" alt="TranslateNX Ekran Görüntüsü" width="1000">
@@ -168,7 +194,7 @@ Cihazın çökmesini (crash) önlemek için kurulumdan önce aşağıdaki minimu
 
 1. Ultrahand menüsünü açın.
 2. `+` tuşuna basarak ayarlara, ardından **System** bölümüne girin.
-3. **Overlay Memory** değerini **10 MB** yapın.
+3. **Overlay Memory** değerini **10 MB** yapıp konsolu yeniden başlatın.
 
 ### 💾 2. Aşama: Kurulum
 
@@ -187,7 +213,7 @@ Uygulamayı doğrudan Switch üzerinden [HB App Store](https://apps.fortheusers.
 **Yöntem 2: Manuel Kurulum**
 Uygulamayı bilgisayarınıza indirip SD kartınıza atarak kurabilirsiniz:
 
-* [En güncel sürümden](https://github.com/sertay1/TranslateNX/releases) `TranslateNX_2.0.0.zip` dosyasını indirip çıkartın ve tüm içeriği doğrudan SD kartınızın ana dizinine sürükleyip bırakın (dosyalar kendi yollarına hazır yerleştirilmiştir):
+* [En güncel sürümden](https://github.com/sertay1/TranslateNX/releases) `TranslateNX_2.5.0.zip` dosyasını indirip çıkartın ve tüm içeriği doğrudan SD kartınızın ana dizinine sürükleyip bırakın (dosyalar kendi yollarına hazır yerleştirilmiştir):
   * `switch/.overlays/translatenx.ovl`
   * `switch/TranslateNX/TranslateNX.nro`
   * `config/translate/unifont.bin`
@@ -235,24 +261,46 @@ TranslateNX içinde hazır kurulu gelir, API anahtarı almanıza gerek yoktur. A
 
 Aldığınız API anahtarlarını uygulamaya tanıtmak için iki yöntemden birini kullanabilirsiniz:
 
-* **Wi-Fi QR:** Hbmenu üzerinden **TranslateNX** uygulamasını açın, **Telefon / PC'den Wi-Fi ile Düzenle (QR)** panelinden QR kodu okutup aynı Wi-Fi'daki telefon veya bilgisayarınızdan anahtarları kolayca yapıştırın (isterseniz Switch dokunmatik/ekran klavyesiyle de yazabilirsiniz). Aynı ekranda `X` tuşuyla anahtarların çalışıp çalışmadığını ve kalan kotaları anında test edebilirsiniz.
-
+* **Yöntem 1 (Switch / Wi-Fi QR ile — En Pratik):** Hbmenu üzerinden **TranslateNX** uygulamasını açın, **Telefon / PC'den Wi-Fi ile Düzenle (QR)** panelinden QR kodu okutup aynı Wi-Fi'daki telefon veya bilgisayarınızdan anahtarları kolayca yapıştırın (isterseniz Switch dokunmatik/ekran klavyesiyle de yazabilirsiniz). Aynı ekranda `X` tuşuyla anahtarların çalışıp çalışmadığını ve kalan kotaları anında test edebilirsiniz.
+* **Yöntem 2 (Overlay'den, oyundan çıkmadan):** Overlay'de **Çeviri Kaynağı > API Anahtarları**'nı açıp oradaki QR kodu okutun. Sayfa yalnızca o ekran açıkken çalışır. PC / telefon uygulamasını kullanıyorsanız anahtarları, o ekrandaki 6 haneli kodla uygulamanın **Switch ayarları** sayfasından da gönderebilirsiniz.
+* **Yöntem 3 (Bilgisayar Üzerinden):** Switch'inizi bilgisayarınıza bağlayın, `SD:/config/translate/config.ini` dosyasını açıp API anahtarlarını ilgili satırlara yapıştırın ve kaydedin. Overlay yeni anahtarları UltraHand'i yeniden başlatmadan otomatik algılar.
 
 ### 🎮 5. Aşama: Uygulamanın Kullanımı
 
 1. **UltraHand'i Açın:** Oyundayken parmağınızı ekranın sol kenarından sağa doğru kaydırarak veya **L + R + D-Pad Aşağı + Sağ Analog (R-Stick)** kombinasyonuna basarak UltraHand arayüzünü çağırın.
 2. **TranslateNX'i Başlatın:** Listeden **TranslateNX**'i seçip açın. *(İpucu: Üzerindeyken `Y` tuşuna basarak favori kısayol atayabilirsiniz.)*
 3. **Ayarları Yapılandırın:** **Ayarlar** bölümünden (overlay içinden veya `TranslateNX.nro` üzerinden) OCR/Çeviri API'lerini, **Hedef Dili** *(kaynak dil otomatik algılanır)*, **Çeviri Modunu**, **Görünümü** ve **Oyun İçi Kısayolu** seçin.
-4. **Çeviriye Başlayın:** **Çevir** (kısayolunuza bastığınızda anında çevirir) veya **Canlı Çeviri** (yeni diyalogları otomatik algılayıp çevirir) seçeneğiyle başlayın. Kısayolunuza tekrar basarak çeviriyi gizleyebilir veya yenileyebilirsiniz.
+4. **Çeviriye Başlayın:** **Çevir** (kısayolunuza bastığınızda anında çevirir) veya **Canlı Çeviri** (yeni diyalogları otomatik algılayıp çevirir) seçeneğiyle başlayın. Kısayola tekrar basarak çeviriyi gizleyebilir veya yenileyebilirsiniz.
 5. **Güncel Kalın:** Hem overlay hem de `TranslateNX.nro` içindeki **Güncelleme** sekmesinden `config.ini` dosyanız korunarak yeni sürümleri doğrudan GitHub üzerinden kurabilirsiniz.
+
+### 🖥️ İsteğe Bağlı: PC / Telefon Köprüsü
+
+Köprü, yazı okuma ve çeviriyi aynı Wi-Fi'daki PC'ye, Mac'e, Android telefona veya iPhone'a yaptırır. API anahtarı gerekmez.
+
+1. **PC:** `TranslateNX_PC.exe` dosyasını indirip çift tıklayın; çıkartma veya kurulum yok (ilk açılış birkaç saniye uzun sürer). **Mac** (Apple işlemcili, macOS 14 veya üstü): `TranslateNX_Mac.dmg` dosyasını açıp TranslateNX'i **Uygulamalar**'a sürükleyin. Uygulama Apple tarafından imzalanmadığı için macOS ilk açılışı engeller: bir kez **Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç** ile izin verin. **Android:** `TranslateNX_Android.apk` dosyasını kurup açın ve **Başlat**'a dokunun. **iPhone / iPad** (iOS 17.4 veya üstü): `TranslateNX_iPhone.ipa` dosyasını bilgisayardan [Sideloadly](https://sideloadly.io) veya [AltStore](https://altstore.io) ile kurun, **Ayarlar > Gizlilik ve Güvenlik > Geliştirici Modu**'nu açın, **Ayarlar > Genel > VPN ve Aygıt Yönetimi** bölümünden hesabınıza güvenin, uygulamayı açıp yerel ağ iznini verin. Oynarken uygulama ekranda açık kalsın: iOS arka plandaki uygulamayı durdurur. Ücretsiz Apple hesabıyla uygulamanın 7 günde bir yenilenmesi gerekir. Windows sorarsa güvenlik duvarında **özel ağlar** için izin verin.
+2. TranslateNX overlay'inde **PC / Telefon ile** seçeneğine girin. Köprü otomatik bulunur.
+3. Çeviri için **Ücretsiz** (Google, internet gerekir), **Çevrimdışı** (internetsiz; PC'de modeller ilk açılışta kendiliğinden iner, yaklaşık 820 MB, bir kez; iPhone'da iOS 18 veya üstü gerekir ve Apple'ın dil paketleri kullanılır) veya **API** (kendi anahtarınız) seçin.
+4. Olduğu gibi kalmasını istediğiniz isimleri (`Link, Zelda`) **Çevrilmeyecek isimler** alanına yazın.
+5. Bağlıyken overlay ayarlarını (hedef dil, ekran alanı, kısayol, altyazı hızı, kutu stili, renkler, yazı boyutu, arayüz dili) uygulamadaki **Switch ayarları** bölümünden değiştirebilirsiniz. Değişiklik birkaç saniyede Switch'e ulaşır. API anahtarları da gönderilebilir: overlay'de **Çeviri Kaynağı > API Anahtarları**'nı açıp oradaki kodu uygulamaya yazın. Kayıtlı anahtarlar uygulamada hiçbir zaman gösterilmez.
+6. **Güncellemeler:** GitHub'da yeni bir sürüm yayınlanınca uygulama açılışta haber verir ve yalnızca **Şimdi Güncelle** derseniz kurar. PC'de uygulama kapanıp kendiliğinden yeniden açılır; Android'de telefon kurulumu onaylamanızı ister; iPhone'da sürüm sayfası açılır, yeni sürümü ilk kurduğunuz gibi kurarsınız. **Ayarlar > Güncellemeler** bölümünden elle denetleyebilir veya açılıştaki denetimi kapatabilirsiniz.
+
+**TranslateNX'i kullanmanın en hızlı yolu budur:** ağır işi PC veya telefon yapar. Zorunlu değildir; köprü olmadan Switch, kendi API anahtarlarınızla doğrudan çeviri yapar.
+
+Köprüde **API** bölümünden DeepL, Google Cloud, Microsoft Azure, MyMemory, Gemini, OpenAI, Claude, Groq, DeepSeek, Mistral, OpenRouter veya kendi OpenAI uyumlu sunucunuz (Ollama, LM Studio) da kullanılabilir. OCR için: Google Vision, OCR.space veya Azure Vision. Modeli boş bırakırsanız hızlı bir model otomatik seçilir.
+
+*Köprünün şifresi yoktur ve yalnızca yerel ağdaki cihazları kabul eder. Herkese açık Wi-Fi'da çalıştırmayın.*
+
+### 🛠️ Sorun Giderme
+
+* **"Sertifika doğrulanamadı":** Büyük olasılıkla konsolun saati yanlıştır; Sistem Ayarları'ndan tarihi düzeltin. Son çare olarak `config.ini` dosyasına `tls_verify=off` ekleyebilirsiniz; bu durumda API anahtarlarınız ağdaki başkaları tarafından ele geçirilebilir. Güncellemeler her zaman doğrulanır.
+* **Günlükler:** `SD:/config/translate/` klasöründedir.
 
 ---
 
 ## 🔗 İletişim ve Destek
 
-| Linkler | QR Kod |
-| :--- | :--- |
-| **Tüm Linklerim:** [My Linktree](https://linktr.ee/yamanx) | <a href="https://linktr.ee/yamanx"><img src="assets/qr_SertAyTumLinkler.png" width="120"/></a> |
+* **Tüm Bağlantılar & Destek:** [linktr.ee/sertay](https://linktr.ee/sertay)
+* **Instagram:** `@cilsertay` · **YouTube:** `@SertAy` · **TikTok:** `@cilsertay` · **Discord:** `sertay`
 
 ---
 

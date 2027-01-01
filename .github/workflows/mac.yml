@@ -3,8 +3,6 @@ name: Mac
 
 on:
   workflow_dispatch:
-  push:
-    paths: ["mac/**", ".github/workflows/mac.yml"]
 
 permissions:
   contents: read
@@ -13,16 +11,13 @@ jobs:
   build:
     runs-on: macos-15   # Apple işlemcili
     timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: mac
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: mac/companion_pc/requirements.txt
+          cache-dependency-path: companion_pc/requirements.txt
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -31,14 +26,14 @@ jobs:
           pip install -r companion_pc/requirements.txt
           python tools/fetch_ocr_models.py
       - name: Arayüz
-        working-directory: mac/companion_pc/ui
+        working-directory: companion_pc/ui
         run: npm ci && npm run build
       - name: Testler
         run: python tests/test_bridge_pc.py
       - name: Pencere
         run: python tests/mac_window.py pencere.png
       - name: Paket
-        working-directory: mac/companion_pc
+        working-directory: companion_pc
         run: |
           python -m PyInstaller --noconfirm TranslateNX_Bridge_PC.spec
           codesign --verify --deep --strict dist/TranslateNX.app
@@ -54,10 +49,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: TranslateNX_Mac
-          path: mac/TranslateNX_Mac.dmg
+          path: TranslateNX_Mac.dmg
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pencere
-          path: mac/pencere.png
+          path: pencere.png

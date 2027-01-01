@@ -1,157 +1,55 @@
 #include "help_texts.h"
+#include "i18n.hpp"
 #include "imgui.h"
 
+// Metinler overlay'deki yardımla aynıdır (overlay/source/main.cpp, HelpGui): çeviriler ortak kullanılır.
 std::vector<HelpCardData> BuildHelpCards(const std::string& uiLang, const std::string& hotkeyLabel) {
-    std::vector<HelpCardData> cards;
     const std::string hk = hotkeyLabel.empty() ? "L3 + R3" : hotkeyLabel;
+    const auto L = [&](const char* tr, const char* en) {
+        return I18n::fill(uiLang == "TR" ? std::string(tr) : I18n::text(uiLang, en), hk);
+    };
 
-    if (uiLang == "EN") {
-        cards.push_back({
-            HelpIcon::Memory,
-            IM_COL32(255, 92, 92, 255),
-            u8"Requirements & Memory (Required)",
-            {
-                u8"Firmware: 23.x and above  |  Atmosphère: 1.12.1+",
-                u8"Ultrahand Overlay: 2.5.4+  |  nx-ovlloader: v2.0.3+",
-                u8"Memory Setting (Required): Ultrahand > + > System > Overlay Memory = 10 MB",
-                u8"Classic List mode also works cleanly on low RAM (6 MB)."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Hotkey,
-            IM_COL32(255, 204, 48, 255),
-            u8"In-Game Hotkey (One-Press Translate)",
-            {
-                u8"Press " + hk + u8" in-game to translate the screen immediately.",
-                u8"Boxes stay on screen until you press " + hk + u8" again.",
-                u8"Same screen = hide boxes; new dialogue = translate directly in 1 press!",
-                u8"Customize presets or record your own 2-3 button combo in overlay Settings > Hotkey."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Live,
-            IM_COL32(52, 228, 132, 255),
-            u8"Smart Live Auto-Translate",
-            {
-                u8"Automatically detects and translates new dialogue while you play.",
-                u8"Auto-crops active text band for up to 3x faster OCR and motion filtering saves quota.",
-                u8"Press " + hk + u8" in Live Mode to Pause / Resume (0 tokens while paused!).",
-                u8"160-line persistent SD cache reuses repeated menu/HUD lines in 0ms for free."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Mode,
-            IM_COL32(34, 218, 238, 255),
-            u8"Translation Modes",
-            {
-                u8"Full Screen: Draws clean in-place translation boxes over all detected text.",
-                u8"Selected Area: Opens the area editor and translates only your subtitle/dialogue box.",
-                u8"Classic List: Touch-scrollable side panel with full controller focus left in-game."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Area,
-            IM_COL32(168, 122, 255, 255),
-            u8"Area Editor Controls",
-            {
-                u8"Left Stick / D-Pad: Move box   |   Right Stick / ZL + D-Pad: Resize box",
-                u8"Touchscreen: Drag to draw   |   A: Save   |   X: Reset   |   B: Cancel"
-            }
-        });
-        cards.push_back({
-            HelpIcon::Api,
-            IM_COL32(72, 184, 255, 255),
-            u8"Free API Limits & Live Testing",
-            {
-                u8"Google Cloud Vision: 1,000 free requests/month (Recommended OCR).",
-                u8"OCR.Space: 500 free requests/day (Great alternative, no card required).",
-                u8"DeepL: 500,000 free chars/month (Recommended)  |  Google Translate: 500K/month.",
-                u8"MyMemory: Works out of the box with no API key (limited speed & daily quota).",
-                u8"Open overlay Settings > API > API Keys to live-test Active / Inactive status & quotas."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Update,
-            IM_COL32(45, 212, 191, 255),
-            u8"Built-in Auto-Updater",
-            {
-                u8"Use Settings > Check for Updates inside the overlay to update both translatenx.ovl and TranslateNX.nro directly from GitHub while keeping your config.ini safe."
-            }
-        });
-    } else {
-        cards.push_back({
-            HelpIcon::Memory,
-            IM_COL32(255, 92, 92, 255),
-            u8"Gereksinimler & Bellek (Zorunlu)",
-            {
-                u8"Firmware: 23.x ve üstü  |  Atmosphère: 1.12.1+",
-                u8"Ultrahand Overlay: 2.5.4+  |  nx-ovlloader: v2.0.3+",
-                u8"Bellek Ayarı (Zorunlu): Ultrahand > + > System > Overlay Memory = 10 MB",
-                u8"Düşük RAM (6 MB) ayarında Klasik Liste modu sorunsuz çalışır."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Hotkey,
-            IM_COL32(255, 204, 48, 255),
-            u8"Kısayol ile Çevir (Tek Tuş!)",
-            {
-                u8"Oyundayken " + hk + u8" tuşuna bas: ekranı o an çevirir.",
-                u8"Kutular sen tekrar " + hk + u8" basana kadar ekranda sabit kalır.",
-                u8"Aynı ekrandaysa kutuları kapatır; yeni yazı varsa tek tuşla direkt yenisini çevirir!",
-                u8"Overlay'de Ayarlar > Kısayol'dan hazır kısayol seçebilir veya kendi 2-3 tuşlu kombinasyonunu kaydedebilirsin."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Live,
-            IM_COL32(52, 228, 132, 255),
-            u8"Canlı Çevir (Otomatik)",
-            {
-                u8"Oyun oynarken yeni diyalogları otomatik algılayıp çevirir.",
-                u8"Aktif yazı şeridini otomatik kırparak 3 kat hızlı çevirir; hareket filtresi kotayı korur.",
-                u8"Canlı modda " + hk + u8" tuşu Duraklat / Devam Et yapar (duraklatınca 0 token!).",
-                u8"160 satırlık kalıcı SD önbellek aynı menü/HUD yazılarını 0ms'de ücretsiz gösterir."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Mode,
-            IM_COL32(34, 218, 238, 255),
-            u8"Çeviri Modları",
-            {
-                u8"Tam Ekran: Ekrandaki tüm yazıların üstüne doğrudan yerinde çeviri kutuları çizer.",
-                u8"Seçili Alan: Alan ayarlama açılır; sadece seçtiğin altyazı/diyalog bölgesini çevirir.",
-                u8"Klasik Liste: Oyun kontrolünü kesmeden sol yan panelde dokunmatik kaydırılabilir kartlar gösterir."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Area,
-            IM_COL32(168, 122, 255, 255),
-            u8"Alan Ayarlama Kontrolleri",
-            {
-                u8"Sol Analog / D-Pad: Kutuyu taşı   |   Sağ Analog / ZL + D-Pad: Boyutlandır",
-                u8"Dokunmatik: Sürükleyip çiz   |   A: Kaydet   |   X: Sıfırla   |   B: İptal"
-            }
-        });
-        cards.push_back({
-            HelpIcon::Api,
-            IM_COL32(72, 184, 255, 255),
-            u8"Ücretsiz API Limitleri & Canlı Test",
-            {
-                u8"Google Cloud Vision: Aylık 1.000 ücretsiz istek (Önerilen OCR).",
-                u8"OCR.Space: Günlük 500 ücretsiz istek (Kart gerektirmez).",
-                u8"DeepL: Aylık 500.000 karakter ücretsiz (Önerilen)  |  Google Translate: Aylık 500K.",
-                u8"MyMemory: Anahtarsız kutudan çıktığı gibi çalışır (hız ve günlük limit sınırlıdır).",
-                u8"Overlay'de Ayarlar > API > API Anahtarları menüsü tüm anahtarları canlı test eder ve kotaları gösterir."
-            }
-        });
-        cards.push_back({
-            HelpIcon::Update,
-            IM_COL32(45, 212, 191, 255),
-            u8"Otomatik Güncelleme",
-            {
-                u8"Overlay içinden Ayarlar > Güncellemeleri Kontrol Et adımıyla hem translatenx.ovl hem TranslateNX.nro tek tuşla GitHub üzerinden güncellenir (config.ini korunur)."
-            }
-        });
-    }
-
+    std::vector<HelpCardData> cards;
+    cards.push_back({HelpIcon::Memory, IM_COL32(255, 92, 92, 255), L("Gereksinimler & Bellek", "Requirements & Memory"), {
+        "Firmware 23.x+  |  Atmosphère 1.12.1+",
+        "Ultrahand Overlay 2.5.4+  |  nx-ovlloader 2.0.3+",
+        L("Zorunlu: Ultrahand > + > System > Overlay Memory = 10 MB", "Required: Ultrahand > + > System > Overlay Memory = 10 MB"),
+        L("Klasik Liste modu 6 MB bellekle de çalışır.", "Classic List mode also works with 6 MB of memory.")
+    }});
+    cards.push_back({HelpIcon::Hotkey, IM_COL32(255, 204, 48, 255), L("Kısayol ile Çevir", "In-Game Hotkey"), {
+        L("Oyundayken {0} bas: ekran o an çevrilir.", "Press {0} in-game to translate the screen instantly."),
+        L("Kutular sen tekrar {0} basana kadar ekranda kalır.", "Boxes stay on screen until you press {0} again."),
+        L("Ekran değiştiyse aynı tuş doğrudan yeni yazıyı çevirir.", "If the screen has changed, the same press translates the new text.")
+    }});
+    cards.push_back({HelpIcon::Live, IM_COL32(52, 228, 132, 255), L("Canlı Çevir", "Live Translate"), {
+        L("Oyun oynarken yeni yazıları kendiliğinden bulup çevirir.", "Finds and translates new text by itself while you play."),
+        L("Canlı modda {0} duraklatır / devam ettirir.", "Press {0} in Live Mode to pause or resume."),
+        L("Daha önce çevrilen yazılar SD karttan anında ve ücretsiz gelir.", "Text translated before comes from the SD card, instantly and for free.")
+    }});
+    cards.push_back({HelpIcon::Mode, IM_COL32(34, 218, 238, 255), L("Çeviri Modları", "Translation Modes"), {
+        L("Tam Ekran: Çeviriyi tüm ekranda yazının üstüne koyar.", "Full Screen: Puts the translation over the text on the whole screen."),
+        L("Seçili Alan: Yalnızca seçtiğin bölgeyi çevirir.", "Selected Area: Translates only the area you draw."),
+        L("Klasik Liste: Yanda kaydırılabilir panel, az bellek kullanır.", "Classic List: A scrollable side panel that needs little memory."),
+        L("Orijinal Metin: Orijinal yazıyı üstte, çevirisini altında gösterir.", "Original Text: Shows the original on top and the translation below it.")
+    }});
+    cards.push_back({HelpIcon::Area, IM_COL32(168, 122, 255, 255), L("Alan Ayarlama Kontrolleri", "Area Editor Controls"), {
+        L("Sol Analog / D-Pad: Taşı  |  Sağ Analog / ZL+D-Pad: Boyut", "Left Stick / D-Pad: Move  |  Right Stick / ZL+D-Pad: Resize"),
+        L("Dokunmatik: Çiz  |  A: Kaydet  |  X: Sıfırla  |  B: İptal", "Touch: Draw  |  A: Save  |  X: Reset  |  B: Cancel")
+    }});
+    cards.push_back({HelpIcon::Live, IM_COL32(0, 240, 232, 255), L("Telefon / PC Bağlantısı (En Hızlı)", "Phone / PC Connection (Fastest)"), {
+        L("En iyi performansı bu verir: yazı okuma ve çeviriyi telefonun ya da PC'n yapar.", "Best performance: your phone or PC reads and translates the text."),
+        L("1) Telefona veya PC'ye TranslateNX'i kur ve başlat. İkisi de aynı ağda olmalı.", "1) Install and start TranslateNX on the phone or PC, on the same network."),
+        L("2) Overlay'de PC / Telefon ile'yi seç; cihaz kendiliğinden bulunur.", "2) Choose With PC / Phone in the overlay; the device is found by itself."),
+        L("Overlay ayarlarını bağlıyken telefondan ya da PC'den de değiştirebilirsin.", "While connected, you can also change the overlay settings on the phone or PC."),
+        L("Köprü şart değil: kapalıyken Switch, kendi API anahtarlarınla çevirir.", "A Bridge is optional: without it, the Switch translates with your own API keys.")
+    }});
+    cards.push_back({HelpIcon::Api, IM_COL32(72, 184, 255, 255), L("Ücretsiz API Limitleri", "Free API Limits"), {
+        L("Google Vision: Ayda 1.000 ücretsiz istek (önerilen OCR).", "Google Vision: 1,000 free requests a month (recommended OCR)."),
+        L("OCR.space: Günde 500 ücretsiz istek, kart gerekmez.", "OCR.space: 500 free requests a day, no card needed."),
+        L("DeepL ve Google Translate: Ayda 500.000 karakter ücretsiz.", "DeepL and Google Translate: 500,000 free characters a month.")
+    }});
+    cards.push_back({HelpIcon::Update, IM_COL32(45, 212, 191, 255), L("Güncellemeler", "Updates"), {
+        L("Overlay ve uygulama birlikte güncellenir; ayarların ve anahtarların korunur.", "The overlay and this app are updated together; your settings and keys are kept.")
+    }});
     return cards;
 }

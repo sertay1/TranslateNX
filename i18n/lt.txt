@@ -1,0 +1,378 @@
+## 1
+Nustatymai
+Išvaizda
+Visas ekranas
+Pasirinkta sritis
+Klasikinis sąrašas
+Ekrano sritis
+Spartusis klavišas
+Tikslinė kalba
+Programos kalba
+Langelio stilius
+Kinas
+Sava spalva
+Langelio spalva
+Teksto spalva
+Nepermatomumas
+Teksto dydis
+Langelio dydis
+Juoda
+Tamsiai mėlyna
+Tamsiai pilka
+Tamsiai violetinė
+Tamsiai žalia
+Balta
+Automat.
+Geltona
+Mėlyna
+Žalia
+Mažas
+Vidutinis
+Didelis
+Glaustas
+Įprastas
+Aukštyn
+Įjungta
+Išjungta
+Savas
+Prisijungta
+Paruošta
+PC / telefonas
+Vertimas
+Tiesiogiai
+Laukiama
+Adresas
+Nepavyko prisijungti
+Pasiektas dienos limitas
+Tuščias atsakymas
+Netikėtas atsakymas
+Netinkamas API raktas
+Prieiga uždrausta
+Viršytas užklausų limitas
+Nežinoma klaida
+Atsisiųsti nepavyko
+Atsisiųstas failas sugadintas
+Serverio klaida
+Originalus tekstas
+## 2
+Subtitrų greitis
+Iškart
+Palaukti ir versti
+Vertimų talpykla
+Versti, kai tik pasirodo tekstas.
+Palaukti, kol tekstas bus visas (rekomenduojama).
+## 3
+Žemyn
+Kairėn
+Dešinėn
+Tikrinti
+Nustatyti iš naujo
+Likusios API kvotos
+Mėn.*
+simb.
+užkl.
+Diena*
+Tikrinama...
+Neaktyvu — kvotos nėra
+* DeepL rodoma tiesiogiai; kiti skaičiuojami šiame įrenginyje.
+Aktyvu
+Neaktyvu
+Keisti
+Redaguoti
+Pasirinkti
+Šaltinis
+Debesis
+Vienu metu laikykite 2 arba 3 mygtukus
+Laikykite ~0,5 s, kad įrašytumėte
+Laukiama mygtukų...
+Nesuderinama su UltraHand sparčiuoju klavišu!
+Pasirinkite bent 2 mygtukus
+Spauskite tik [B], kad atšauktumėte
+Įrašyti savą spartųjį klavišą
+Atnaujinti
+Naujausia versija
+Įdiegta versija yra naujesnė!
+GitHub dar nėra naujesnės versijos
+OVL ir NRO bus atnaujinti automatiškai.
+Diegiami OVL ir NRO...
+Atsisiunčiamas naujinys...
+Neišjunkite konsolės
+Atnaujinimas baigtas!
+Atnaujinta
+Atnaujinimo klaida
+Įdiegti iš naujo
+Uždaryti ir atverti iš naujo
+Bandyti dar kartą
+Momentinis ir tiesioginis Nintendo Switch žaidimų vertėjas
+Pagalba
+Kontaktai ir parama
+Rasti įrenginį
+Išeiti
+Slinkti
+Grįžti
+GitHub dar nėra leidimo
+Atnaujinimas atšauktas
+bandykite vėliau
+## 4
+Reikalavimai ir atmintis
+Būtina: Ultrahand > + > System > Overlay Memory = 10 MB
+Klasikinis sąrašas veikia ir su 6 MB atminties.
+Spartusis klavišas žaidime
+Žaidime paspauskite {0}, kad ekranas būtų iškart išverstas.
+Langeliai lieka ekrane, kol vėl paspausite {0}.
+Jei ekranas pasikeitė, tas pats paspaudimas išverčia naują tekstą.
+Tiesioginis vertimas
+Pats randa ir verčia naują tekstą, kol žaidžiate.
+Tiesioginiu režimu spauskite {0}, kad pristabdytumėte arba tęstumėte.
+Anksčiau išverstas tekstas imamas iš SD kortelės, iškart ir nemokamai.
+Vertimo režimai
+Uždeda vertimą ant teksto visame ekrane.
+Verčia tik jūsų nubrėžtą sritį.
+Slenkamas šoninis skydelis, kuriam reikia mažai atminties.
+Rodo originalą viršuje, o vertimą po juo.
+Srities rengyklės valdymas
+Kairioji svirtelė
+Dešinioji svirtelė
+Perkelti
+Keisti dydį
+Lietimas
+Brėžti
+Įrašyti
+Telefono / PC ryšys (greičiausias)
+Geriausias našumas: tekstą skaito ir verčia telefonas arba PC.
+Įdiekite ir paleiskite TranslateNX tame pačiame tinkle esančiame telefone arba PC.
+Overlay lange pasirinkite Su PC / telefonu; įrenginys randamas pats.
+Kol prisijungta, overlay nustatymus galite keisti ir telefone arba PC.
+Nemokami API limitai
+1 000 nemokamų užklausų per mėnesį (rekomenduojamas OCR).
+500 nemokamų užklausų per dieną, kortelės nereikia.
+DeepL ir Google Translate: 500 000 nemokamų simbolių per mėnesį.
+## 5
+Atgal
+Gerai
+Nubrėžkite savo sritį
+Meniu, inventorius, ženklai
+6 MB RAM / mažai atminties
+Prisijungti
+Kaip norite versti?
+Tai visada galite pakeisti meniu Ryšys.
+Su PC / telefonu
+Rekomenduojama
+Tik Switch (debesis)
+Reikia API rakto
+Greita, nemokama, API rakto nereikia.
+Veikia tiesiai Switch (Vision / DeepL).
+Rasti tinkle
+Ieškoti dar kartą
+Switch neprijungtas prie Wi-Fi
+PC / telefono programa veikia
+Atverkite Bridge programą PC / telefone
+Ieškoma tinkle...
+Rasta
+pasirinkite, kad prisijungtumėte
+Įrenginys nerastas
+tas pats Wi-Fi?
+Naudoti debesies režimą
+Tikrinti ryšį
+Nėra susieto įrenginio
+spauskite Rasti įrenginį
+Pats jungiasi prie veikiančios PC arba telefono programos.
+Savas spartusis klavišas
+Įrašyti
+Paruošti spartieji klavišai
+Išvalyta!
+įrašai
+Subtitrų veikimas
+Išvalyti talpyklą
+Neverčiami vardai nustatomi PC / telefono programoje.
+Raktus įveskite programoje TranslateNX (hbmenu).
+Visam ekranui Overlay Memory turi būti 10 MB!
+Įrašyti ir versti
+Įrašyti sritį
+Ekrane teksto nerasta
+Atgal į sąrašą
+Slėpti
+Sąrašas
+Išsamiau
+Žaidimas
+Braukite kairėn
+Jungiamasi prie Bridge
+Verčiama...
+Vertimo klaida
+Skaitomas tekstas...
+Pristabdyta
+Tęsti
+Pristabdyti
+Versti dar kartą arba slėpti
+Spauskite {0}, kad išverstumėte
+Atminties įspėjimas
+Overlay Memory per maža!
+Aptikta atmintis
+Laisva
+Reikia visam ekranui
+Kaip pataisyti
+UltraHand lange spauskite [+] > System > Overlay Memory, nustatykite 10 MB ir paleiskite iš naujo.
+Perjungti į klasikinį sąrašą (mažai RAM)
+Tęsti su klasikiniu sąrašu (mažai RAM)
+Neprisijungta
+Versti sparčiuoju klavišu
+Tikslas
+Sritis
+Mažai atminties
+Visam ekranui UltraHand nustatykite 10 MB
+arba naudokite klasikinį sąrašą.
+Stabdoma...
+Ekrano kopija tuščia
+Baigėsi užklausos laikas
+vaizdas gali būti per didelis
+Paslauga nepasiekiama
+Vaizde teksto nerasta
+Trūksta API rakto
+Netinkama užklausa
+patikrinkite API raktą
+patikrinkite kalbą
+ar API įjungta?
+atsinaujins rytoj
+Vertimas atšauktas
+Kalbų pora nepalaikoma
+Tekstas per ilgas
+Vienos eilutės išversti nepavyko
+bandoma dar kartą
+Pasiektas mėnesio limitas
+Nepakanka atminties
+nustatykite Overlay Memory į 10 MB
+Bridge
+Bridge nepasiekiamas
+atverkite PC / telefono programą
+Nepavyko paruošti ekrano kopijos
+Ekrano kopijų paslauga nepasiekiama
+Žaidimas nepateikė vaizdo
+## 6
+NAUJA
+Įrašyta per Wi-Fi!
+API aktyvios
+Nuskaitykite QR arba atverkite šį adresą tame pačiame Wi-Fi ir įveskite kodą
+Pakeitimai Switch pritaikomi iškart.
+Uždaryti
+Tuščia
+Spauskite [A], kad redaguotumėte
+Kalbos
+Įrenginys
+Kalba
+Patikrinkite interneto ryšį
+Nuskaitykite QR kodą, kad matytumėte visas nuorodas
+Kortelė
+Overlay ir ši programa atnaujinami kartu; nustatymai ir raktai išlieka.
+## 7
+Nemokama
+Neprisijungus
+{0} kalbos
+reikia interneto
+veikia be interneto
+Pats skaito visus raštus
+API raktas
+API raktas (vietiniam serveriui tuščias)
+Regionas
+Galinis taškas
+Modelis (tuščia: automatiškai)
+Neverčiami vardai (Link, Zelda...)
+rakto nereikia
+dienos limitas
+Tiesioginis vertimas
+Išvalyti
+Laukiama Switch
+Switch prijungtas
+Nukopijuota
+Vertimai atsiras čia, kai Switch bus atvertas TranslateNX.
+Switch nustatymai
+Pakeitimai Switch pritaikomi iškart.
+Overlay dabar neprijungtas; pakeitimai bus pritaikyti prisijungus.
+Kol ši programa veikia, Switch atverkite TranslateNX overlay; jo nustatymai atsiras čia.
+Switch reikia TranslateNX 2.5.0 arba naujesnio.
+Programos kalba
+Sistemos kalba
+Nepavyko paleisti
+Nėra atsakymo
+Nepakanka lėšų
+Tinkamas modelis nerastas, įrašykite modelio pavadinimą
+Įveskite adresą
+Adresas turi prasidėti http:// arba https://
+API raktas nesiunčiamas nešifruotu http://; naudokite https://
+patikrinkite regioną
+Nepavyko atverti prievado {0}
+## 8
+Pristabdyti atsisiuntimą
+Tęsti atsisiuntimą
+Atsisiuntimas pristabdytas
+Atsisiunčiama
+Vertimas neprisijungus šiame kompiuteryje neveikia
+Kol atsisiunčiama, naudojamas Google
+Vertimo neprisijungus modeliai atsisiunčiami fone ({0} MB, vieną kartą). Galite versti toliau.
+Modelis be interneto paruoštas
+Modelio be interneto atsisiųsti nepavyko
+Bus bandoma dar kartą automatiškai.
+Laukiama ryšio
+Skaitymas
+Tinklas
+Neįdiegta
+Nepakanka vietos diske (reikia {0} MB)
+Modelis be interneto neatsisiųstas, o interneto ryšio nėra
+Prievadas {0} užimtas. Galbūt TranslateNX jau atvertas: uždarykite kitą langą ir bandykite dar kartą.
+Vėliau
+Tikrinti atidarius programėlę
+Kas naujo
+Programėlė užsidarys ir pati vėl atsidarys.
+Diegiama
+## 9
+Pradžia
+Paleisti
+Stabdyti
+Bridge įjungtas
+Bakstelėkite, kad paleistumėte
+Naudokite tą patį Wi-Fi kaip Switch
+Leisti veikti fone
+Leisti
+Vertimų dar nėra
+Bridge paleistas
+Bridge sustabdytas
+naudojamas OCR be interneto
+naudojamas nemokamas vertimas
+Kalbos paketas be interneto paruoštas
+Kalbos paketas be interneto atsisiunčiamas
+Kalbos paketo be interneto atsisiųsti nepavyko
+Prisijunkite prie interneto, kad jį atsisiųstumėte
+Bridge veikia ir išjungus ekraną.
+## 10
+API raktai
+Debesies API
+OCR API
+Vertimo API
+Kino subtitrai
+Savos spalvos langelis
+Kodas
+Redaguoti telefone arba PC per Wi-Fi
+Atverti
+Įveskite 6 skaitmenų kodą, rodomą Switch
+Neteisingas kodas
+Įrašyta. Rašykite, kad pakeistumėte, arba įveskite -, kad ištrintumėte
+Įrašyti pakeitimus
+Nustatymai įrašyti!
+Bridge nebūtinas: be jo Switch verčia naudodamas jūsų API raktus.
+Vertimo šaltinis
+Naujiniai
+Tikrinti
+Tikrinama GitHub...
+Dabartinė versija
+Turite naujausią versiją!
+Yra naujas naujinys!
+Jūsų nustatymai ir API raktai išsaugomi.
+Atnaujinti dabar
+Atšaukti
+Leidime nėra atsisiunčiamo failo
+Nepavyko įdiegti naujinio
+## 11
+Laikykite šią programą atvertą ekrane: „iPhone“ ją sustabdo fone.
+Vertimui neprisijungus reikia „iOS 18“ arba naujesnės versijos.
+Šiai kalbai vertimo neprisijungus nėra; naudojamas nemokamas.
+Atsisiųsti kalbos paketą
+Nauja versija įdiegiama taip pat kaip ši.

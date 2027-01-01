@@ -1,0 +1,378 @@
+## 1 switch app pc android
+Settings
+Appearance
+Full Screen
+Selected Area
+Classic List
+Screen Area
+Hotkey
+Target Language
+UI Language
+Box Style
+Cinema
+Custom Color
+Box Color
+Text Color
+Opacity
+Font Size
+Box Size
+Black
+Dark Navy
+Dark Gray
+Dark Purple
+Dark Green
+White
+Auto
+Yellow
+Blue
+Green
+Small
+Medium
+Large
+Compact
+Normal
+Up
+On
+Off
+Custom
+Connected
+Ready
+PC / Phone
+Translation
+Live
+Waiting
+Address
+Could not connect
+Daily limit reached
+Empty response
+Unexpected response
+Invalid API key
+Access denied
+Request limit exceeded
+Unknown error
+Download failed
+The downloaded file is damaged
+Server error
+Original Text
+## 2 switch pc android
+Subtitle Speed
+Instant
+Wait & Translate
+Translation Cache
+Translate as soon as text appears.
+Wait until the text is complete (recommended).
+## 3 switch app
+Down
+Left
+Right
+Test
+Reset
+Remaining API Quotas
+Mon*
+chr
+req
+Day*
+Testing...
+Inactive — No Quota
+* DeepL is live; the others are counted on this device.
+Active
+Inactive
+Change
+Edit
+Select
+Source
+Cloud
+Hold any 2 or 3 buttons together
+Hold for ~0.5s to save
+Waiting for buttons...
+Conflicts with UltraHand combo!
+Select at least 2 buttons
+Tap [B] alone to cancel
+Record Custom Hotkey
+Update
+Latest Version
+Installed version is newer!
+No newer GitHub release yet
+OVL & NRO will be updated automatically.
+Installing OVL & NRO...
+Downloading update package...
+Do not power off
+Update completed!
+Updated
+Update Error
+Reinstall
+Close & reopen
+Retry
+Nintendo Switch In-Game Instant & Live Translator
+Help
+Contact & Support
+Find Device
+Exit
+Scroll
+Go Back
+No GitHub release yet
+Update cancelled
+try again later
+## 4 switch app
+Requirements & Memory
+Required: Ultrahand > + > System > Overlay Memory = 10 MB
+Classic List mode also works with 6 MB of memory.
+In-Game Hotkey
+Press {0} in-game to translate the screen instantly.
+Boxes stay on screen until you press {0} again.
+If the screen has changed, the same press translates the new text.
+Live Translate
+Finds and translates new text by itself while you play.
+Press {0} in Live Mode to pause or resume.
+Text translated before comes from the SD card, instantly and for free.
+Translation Modes
+Puts the translation over the text on the whole screen.
+Translates only the area you draw.
+A scrollable side panel that needs little memory.
+Shows the original on top and the translation below it.
+Area Editor Controls
+Left Stick
+Right Stick
+Move
+Resize
+Touch
+Draw
+Save
+Phone / PC Connection (Fastest)
+Best performance: your phone or PC reads and translates the text.
+Install and start TranslateNX on the phone or PC, on the same network.
+Choose With PC / Phone in the overlay; the device is found by itself.
+While connected, you can also change the overlay settings on the phone or PC.
+Free API Limits
+1,000 free requests a month (recommended OCR).
+500 free requests a day, no card needed.
+DeepL and Google Translate: 500,000 free characters a month.
+## 5 switch
+Back
+OK
+Draw your own region
+Menus, inventory, signs
+6 MB RAM / low memory
+Connect
+How do you want to translate?
+You can switch anytime from the Connection menu.
+With PC / Phone
+Recommended
+Switch Only (Cloud)
+API key needed
+Fast, free, no API key needed.
+Runs directly on Switch (Vision / DeepL).
+Find on Network
+Scan Again
+Switch Wi-Fi not connected
+PC / Phone app active
+Open PC / Phone Bridge app
+Scanning network...
+Found
+select to connect
+No device found
+same Wi-Fi?
+Use Cloud Mode Instead
+Test Connection
+No device paired
+press Find Device
+Auto-connects to whichever PC or Phone app is running.
+Custom Hotkey
+Record
+Preset Hotkeys
+Cleared!
+entries
+Subtitle Behavior
+Clear Cache
+Names to keep untranslated are set in the PC / Phone app.
+Enter your keys in the TranslateNX app (hbmenu).
+Overlay Memory must be 10 MB for Full Screen!
+Save & Translate
+Save Area
+No text found on screen
+Back to List
+Hide
+List
+Detail
+Game
+Swipe Left
+Connecting to bridge
+Translating...
+Translation Error
+Reading text...
+Paused
+Resume
+Pause
+Translate again or hide
+Press {0} to translate
+Memory Warning
+Overlay Memory Too Low!
+Detected Memory
+Available Free
+Required for Full Screen
+How to fix
+In UltraHand press [+] > System > Overlay Memory, set it to 10 MB, then reboot.
+Switch to Classic List (Low RAM)
+Continue with Classic List (Low RAM)
+Not connected
+Hotkey Translate
+Target
+Area
+Low Memory
+Set 10 MB in UltraHand for Full Screen
+or use Classic List mode.
+Stopping...
+Screenshot is empty
+Request timed out
+the image may be too large
+Service unavailable
+No text found in image
+API key missing
+Invalid request
+check your API key
+check the language
+is the API enabled?
+resets tomorrow
+Translation cancelled
+Unsupported language pair
+Text too long
+A line could not be translated
+retrying
+Monthly limit reached
+Not enough memory
+set Overlay Memory to 10 MB
+Bridge
+Bridge unreachable
+open the PC / Phone app
+Could not prepare screenshot
+Capture service unavailable
+The game gave no picture
+## 6 app
+NEW
+Saved via Wi-Fi!
+APIs Active
+Scan the QR, or open this address on the same Wi-Fi and enter the code
+Changes apply immediately on the Switch.
+Close
+Empty
+Press [A] to edit
+Languages
+Device
+Language
+Check your internet connection
+Scan the QR code for all links
+Tab
+The overlay and this app are updated together; your settings and keys are kept.
+## 7 pc android
+Free
+Offline
+{0} languages
+needs internet
+works offline
+Reads every script by itself
+API key
+API key (leave empty for a local server)
+Region
+Endpoint
+Model (empty: automatic)
+Names to keep (Link, Zelda...)
+no key needed
+limited per day
+Live translation
+Clear
+Waiting for Switch
+Switch connected
+Copied
+Translations appear here once TranslateNX is open on the Switch.
+Switch settings
+Changes are applied on the Switch right away.
+The overlay is not connected now; changes are applied when it connects.
+Open the TranslateNX overlay on your Switch while this app is running; its settings will appear here.
+Needs TranslateNX 2.5.0 or newer on the Switch.
+App language
+System language
+Could not start
+No response
+Not enough balance
+No suitable model found, type the model name
+Enter an address
+The address must start with http:// or https://
+An API key is not sent over plain http://; use https://
+check the region
+Port {0} could not be opened
+## 8 pc android
+Pause download
+Resume download
+Download paused
+Downloading
+Offline translation does not run on this computer
+Google is used until the download finishes
+Offline translation models are downloading in the background ({0} MB, once). You can keep translating.
+Offline model ready
+Offline model could not be downloaded
+It will be retried by itself.
+Waiting for connection
+Reading
+Network
+Not installed
+Not enough disk space ({0} MB needed)
+Offline model is not downloaded and there is no internet connection
+Port {0} is in use. TranslateNX may already be open: close the other window and try again.
+Later
+Check when the app opens
+What's new
+The app will close and open again by itself.
+Installing
+## 9 pc android
+Home
+Start
+Stop
+Bridge is on
+Tap to start
+Use the same Wi-Fi as the Switch
+Allow running in the background
+Allow
+No translations yet
+Bridge started
+Bridge stopped
+using offline OCR
+using free translation
+Offline language pack ready
+Offline language pack is downloading
+Offline language pack could not be downloaded
+Connect to the internet to download it
+Keeps the bridge running while the screen is off.
+## 10 switch app pc android
+API Keys
+Cloud API
+OCR API
+Translate API
+Cinema Subtitle
+Custom Color Box
+Code
+Edit from a phone or PC over Wi-Fi
+Open
+Enter the 6-digit code shown on your Switch
+Wrong code
+Saved. Type to replace it, or enter - to delete it
+Save Changes
+Settings Saved!
+A Bridge is optional: without it, the Switch translates with your own API keys.
+Translate Source
+Updates
+Check
+Checking GitHub...
+Current Version
+You are up to date!
+New update available!
+Your settings and API keys are kept.
+Update Now
+Cancel
+No downloadable file in the release
+Could not install the update
+## 11 ios
+Keep this app open on the screen: iPhone stops it in the background.
+Offline translation needs iOS 18 or newer.
+Offline translation is not available for this language; the free one is used.
+Download language pack
+The new version is installed the same way as this one.

@@ -4,6 +4,7 @@
 
 struct TranslateResult {
     bool        success = false;
+    bool        transient = false; // hata geçici mi (ağ / 5xx / oran sınırı)? true ise OCR tekrarlanmadan yeniden denenir
     std::string translatedText;
     std::string originalText;
     std::vector<std::string> translatedLines;

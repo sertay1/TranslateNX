@@ -130,7 +130,11 @@ namespace ScreenshotCapture {
     Screenshot captureGameOnly();
 
     // Sıfır malloc/realloc/free ile doğrudan sabit scratch tamponuna oyun karesini çeker!
+    // Üst üste başarısız olursa caps:sc oturumunu kendisi yeniden açar (overlay'den çıkıp girmeye gerek kalmaz).
     bool captureGameOnlyInto(LiveCaptureScratch& scratch);
+
+    // Son yakalama hatasının kullanıcıya gösterilecek açıklaması (bellek / servis / oyun ayrımıyla)
+    std::string lastCaptureError(bool english);
 
     // Normalize [0..1] koordinatlardaki bölgeyi satır-satır libjpeg ile kırpar (~200 KB RAM).
     // grayscale=true: canlı modda ~%40-65 daha küçük & hızlı OCR yüklemesi!

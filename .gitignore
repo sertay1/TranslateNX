@@ -1,0 +1,36 @@
+# Build outputs — overlay
+overlay/build/
+overlay/*.elf
+overlay/*.ovl
+overlay/.map
+
+# Build outputs — app
+app/build/
+app/*.elf
+app/*.nro
+app/*.nacp
+
+# Personal secrets & staging folders
+config.ini
+release/TranslateNX_2.0.0/
+V2.0.0_Yayin_Paketi/
+*.tmp
+*.bak
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# PC companion — derleme çıktıları, indirilen modeller, kişisel ayarlar
+companion_pc/build/
+companion_pc/dist/
+companion_pc/ui/node_modules/
+companion_pc/models/
+companion_pc/opus-en-tr/
+companion_pc/*config*.json
+__pycache__/
+*.pyc
+
+# Sürüm paketleri (GitHub Releases'a yüklenir, depoya değil)
+release/V*/
+tests/build/

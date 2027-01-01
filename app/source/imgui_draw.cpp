@@ -5759,8 +5759,16 @@ ImVec2 ImFontCalcTextSizeEx(ImFont* font, float size, float max_width, float wra
     return text_size;
 }
 
+bool (*GImTextShaper)(ImFont*, float, float, const char*, const char*, std::string&) = NULL; // TranslateNX
+
 ImVec2 ImFont::CalcTextSizeA(float size, float max_width, float wrap_width, const char* text_begin, const char* text_end, const char** out_remaining)
 {
+    if (GImTextShaper) // TranslateNX
+    {
+        std::string shaped;
+        if (GImTextShaper(this, size, wrap_width, text_begin, text_end ? text_end : text_begin + ImStrlen(text_begin), shaped))
+            return ImFontCalcTextSizeEx(this, size, max_width, 0.0f, shaped.c_str(), shaped.c_str() + shaped.size(), shaped.c_str() + shaped.size(), NULL, NULL, ImDrawTextFlags_None);
+    }
     return ImFontCalcTextSizeEx(this, size, max_width, wrap_width, text_begin, text_end, text_end, out_remaining, NULL, ImDrawTextFlags_None);
 }
 
@@ -5812,6 +5820,13 @@ void ImFont::RenderChar(ImDrawList* draw_list, float size, const ImVec2& pos, Im
 // DO NOT CALL DIRECTLY THIS WILL CHANGE WILDLY IN 2026. Use ImDrawList::AddText().
 void ImFont::RenderText(ImDrawList* draw_list, float size, const ImVec2& pos, ImU32 col, const ImVec4& clip_rect, const char* text_begin, const char* text_end, float wrap_width, ImDrawTextFlags flags)
 {
+    std::string shaped; // TranslateNX
+    if (GImTextShaper && GImTextShaper(this, size, wrap_width, text_begin, text_end ? text_end : text_begin + ImStrlen(text_begin), shaped))
+    {
+        text_begin = shaped.c_str();
+        text_end = text_begin + shaped.size();
+        wrap_width = 0.0f;
+    }
 begin:
     // Align to be pixel perfect
     float x = pos.x;

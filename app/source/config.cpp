@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "i18n.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -65,7 +66,8 @@ void LoadConfig(AppConfig& cfg) {
         if (f) {
             fprintf(f, "ocr_api=ocrspace\n");
             fprintf(f, "translate_api=mymemory\n");
-            fprintf(f, "dst_lang=tr\n");
+            const std::string sysLang = I18n::systemLanguage(); // yalnızca çeviri hedefi için; arayüz İngilizce başlar
+            fprintf(f, "dst_lang=%s\n", sysLang == "EN" ? "tr" : toLowerCopy(I18n::targetFor(sysLang)).c_str());
             fprintf(f, "ui_lang=en\n");
             fprintf(f, "ocr_api_key=\n");
             fprintf(f, "vision_api_key=\n");
@@ -73,6 +75,7 @@ void LoadConfig(AppConfig& cfg) {
             fprintf(f, "google_trans_api_key=\n");
             fprintf(f, "translate_mode=fullscreen\n");
             fprintf(f, "quick_hotkey=l3_r3\n");
+            fprintf(f, "overlay_style=cinema\n");
             fprintf(f, "overlay_opacity=80\n");
             fprintf(f, "overlay_box_color=black\n");
             fprintf(f, "overlay_text_color=white\n");
@@ -82,6 +85,8 @@ void LoadConfig(AppConfig& cfg) {
             fprintf(f, "region_y=0.65\n");
             fprintf(f, "region_w=0.70\n");
             fprintf(f, "region_h=0.25\n");
+            fprintf(f, "bridge_enabled=off\n");
+            fprintf(f, "bridge_url=\n");
             fclose(f);
         }
     } else {
@@ -131,7 +136,10 @@ void LoadConfig(AppConfig& cfg) {
         cfg.quickHotkey = "l3_r3";
     }
 
-    cfg.overlayOpacity = std::clamp(parseIntSafe(iniGet(CONFIG_PATH, "overlay_opacity"), 80), 20, 100);
+    // Eski sürümlerin "auto" / "seamless" (kamuflaj) değerleri Sinema'ya döner
+    cfg.overlayStyle = (toLowerCopy(iniGet(CONFIG_PATH, "overlay_style")) == "classic") ? "classic" : "cinema";
+
+    cfg.overlayOpacity = std::clamp(parseIntSafe(iniGet(CONFIG_PATH, "overlay_opacity"), 90), 20, 100);
 
     std::string boxCol = toLowerCopy(iniGet(CONFIG_PATH, "overlay_box_color"));
     if (boxCol == "black" || boxCol == "navy" || boxCol == "slate" ||
@@ -142,11 +150,11 @@ void LoadConfig(AppConfig& cfg) {
     }
 
     std::string txtCol = toLowerCopy(iniGet(CONFIG_PATH, "overlay_text_color"));
-    if (txtCol == "white" || txtCol == "yellow" || txtCol == "cyan" ||
+    if (txtCol == "auto" || txtCol == "white" || txtCol == "yellow" || txtCol == "cyan" ||
         txtCol == "green" || txtCol == "black") {
         cfg.overlayTextColor = txtCol;
     } else {
-        cfg.overlayTextColor = "white";
+        cfg.overlayTextColor = "auto";
     }
 
     std::string brd = toLowerCopy(iniGet(CONFIG_PATH, "overlay_border"));
@@ -159,6 +167,22 @@ void LoadConfig(AppConfig& cfg) {
     } else {
         cfg.overlayFontScale = "auto";
     }
+
+    std::string bpad = toLowerCopy(iniGet(CONFIG_PATH, "overlay_box_pad"));
+    if (bpad == "compact" || bpad == "normal" || bpad == "large") {
+        cfg.overlayBoxPad = bpad;
+    } else {
+        cfg.overlayBoxPad = "normal";
+    }
+
+    std::string dual = toLowerCopy(iniGet(CONFIG_PATH, "overlay_dual"));
+    cfg.overlayDual = (dual == "on" || dual == "1" || dual == "true");
+
+    std::string brOn = toLowerCopy(iniGet(CONFIG_PATH, "bridge_enabled"));
+    cfg.bridgeEnabled = (brOn == "on" || brOn == "1" || brOn == "true");
+    std::string brInst = toLowerCopy(iniGet(CONFIG_PATH, "bridge_instant_sub"));
+    cfg.bridgeInstantSub = (brInst == "on" || brInst == "1" || brInst == "true");
+    cfg.bridgeUrl     = iniGet(CONFIG_PATH, "bridge_url");
 }
 
 void UpdateConfigKeys(const std::vector<std::pair<std::string, std::string>>& updates) {
@@ -174,8 +198,9 @@ void UpdateConfigKeys(const std::vector<std::pair<std::string, std::string>>& up
         const auto& k = kv.first;
         if (k == "ui_lang" || k == "src_lang" || k == "dst_lang" ||
             k == "ocr_api" || k == "translate_api" || k == "translate_mode" ||
-            k == "overlay_box_color" || k == "overlay_text_color" ||
-            k == "overlay_border" || k == "overlay_font_scale") {
+            k == "overlay_style" || k == "overlay_box_color" || k == "overlay_text_color" ||
+            k == "overlay_border" || k == "overlay_font_scale" ||
+            k == "bridge_enabled" || k == "bridge_instant_sub") {
             v = toLowerCopy(v);
         }
         clean.emplace_back(k, std::move(v));

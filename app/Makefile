@@ -39,14 +39,14 @@ include $(DEVKITPRO)/libnx/switch_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	TranslateNX
 BUILD		:=	build
-SOURCES		:=	source ../overlay/lib/libultrahand/common
+SOURCES		:=	source ../overlay/lib/libultrahand/common ../overlay/lib/qrcodegen
 DATA		:=	data
-INCLUDES	:=	include ../overlay/include ../overlay/lib/libultrahand/common
+INCLUDES	:=	include ../overlay/include ../overlay/lib/libultrahand/common ../overlay/lib/qrcodegen
 ROMFS		:=	
 
 APP_TITLE   := TranslateNX
 APP_AUTHOR  := SertAy
-APP_VERSION := 2.0.0
+APP_VERSION := $(shell sed -n 's/^\#define TNX_VERSION "\(.*\)"/\1/p' "$(TOPDIR)/../overlay/include/version.hpp")
 
 #---------------------------------------------------------------------------------
 # options for code generation
@@ -58,7 +58,7 @@ CFLAGS	:=	`$(PREFIX)pkg-config --cflags sdl2 SDL2_mixer SDL2_image` -Wall -O2 -f
 
 CFLAGS	+=	$(INCLUDE) -D__SWITCH__ -DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS
 
-CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=c++17
+CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=c++20 -fno-char8_t
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
@@ -208,6 +208,10 @@ $(OFILES_SRC)	: $(HFILES_BIN)
 #---------------------------------------------------------------------------------
 %.bin.o	%_bin.h :	%.bin
 #---------------------------------------------------------------------------------
+	@echo $(notdir $<)
+	@$(bin2o)
+
+%.ttf.o	%_ttf.h :	%.ttf
 	@echo $(notdir $<)
 	@$(bin2o)
 

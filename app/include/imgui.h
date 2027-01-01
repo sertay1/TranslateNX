@@ -4535,3 +4535,7 @@ typedef ImFontAtlasRect ImFontAtlasCustomRect;
 #endif
 
 #endif // #ifndef IMGUI_DISABLE
+
+// TranslateNX: metin ölçülmeden / çizilmeden önce harf sırasını düzenleyen isteğe bağlı kanca
+#include <string>
+extern bool (*GImTextShaper)(ImFont* font, float size, float wrap_width, const char* begin, const char* end, std::string& out);

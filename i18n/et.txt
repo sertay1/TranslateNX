@@ -1,0 +1,378 @@
+## 1
+Seaded
+Välimus
+Täisekraan
+Valitud ala
+Klassikaline loend
+Ekraaniala
+Kiirklahv
+Sihtkeel
+Rakenduse keel
+Kasti stiil
+Kino
+Oma värv
+Kasti värv
+Teksti värv
+Läbipaistmatus
+Teksti suurus
+Kasti suurus
+Must
+Tumesinine
+Tumehall
+Tumelilla
+Tumeroheline
+Valge
+Autom.
+Kollane
+Sinine
+Roheline
+Väike
+Keskmine
+Suur
+Kompaktne
+Tavaline
+Üles
+Sees
+Väljas
+Kohandatud
+Ühendatud
+Valmis
+Arvuti / telefon
+Tõlge
+Otse
+Ootel
+Aadress
+Ühendust ei saadud
+Päevalimiit on täis
+Tühi vastus
+Ootamatu vastus
+Vigane API-võti
+Juurdepääs keelatud
+Liiga palju päringuid
+Tundmatu viga
+Allalaadimine nurjus
+Allalaaditud fail on rikutud
+Serveri viga
+Algtekst
+## 2
+Subtiitrite kiirus
+Kohe
+Oota ja tõlgi
+Tõlkevahemälu
+Tõlgi kohe, kui tekst ilmub.
+Oota, kuni tekst on valmis (soovitatav).
+## 3
+Alla
+Vasakule
+Paremale
+Testi
+Lähtesta
+Allesjäänud API-kvoodid
+Kuu*
+märki
+päringut
+Päev*
+Testimine...
+Mitteaktiivne — kvooti pole
+* DeepL on reaalajas; teisi loendatakse selles seadmes.
+Aktiivne
+Mitteaktiivne
+Muuda
+Redigeeri
+Vali
+Allikas
+Pilv
+Hoia korraga all 2 või 3 nuppu
+Salvestamiseks hoia umbes 0,5 s
+Nuppude ootel...
+Vastuolu UltraHandi kiirklahviga!
+Vali vähemalt 2 nuppu
+Tühistamiseks vajuta ainult [B]
+Salvesta oma kiirklahv
+Uuenda
+Uusim versioon
+Paigaldatud versioon on uuem!
+GitHubis pole veel uuemat versiooni
+OVL ja NRO uuendatakse automaatselt.
+OVL-i ja NRO paigaldamine...
+Uuenduspaketi allalaadimine...
+Ära lülita konsooli välja
+Uuendus valmis!
+Uuendatud
+Uuendamise viga
+Paigalda uuesti
+Sulge ja ava uuesti
+Proovi uuesti
+Kohene ja reaalajas tõlkija Nintendo Switchi mängudes
+Abi
+Kontakt ja tugi
+Leia seade
+Välju
+Keri
+Mine tagasi
+GitHubis pole veel väljalaset
+Uuendus tühistati
+proovi hiljem uuesti
+## 4
+Nõuded ja mälu
+Nõutav: Ultrahand > + > System > Overlay Memory = 10 MB
+Klassikaline loend töötab ka 6 MB mäluga.
+Kiirklahv mängus
+Vajuta mängus {0}, et ekraan kohe tõlkida.
+Kastid jäävad ekraanile, kuni vajutad uuesti {0}.
+Kui ekraan on muutunud, tõlgib sama vajutus uue teksti.
+Otsetõlge
+Leiab ja tõlgib mängu ajal uue teksti ise.
+Vajuta otserežiimis {0}, et peatada või jätkata.
+Varem tõlgitud tekst tuleb SD-kaardilt kohe ja tasuta.
+Tõlkerežiimid
+Paneb tõlke teksti peale kogu ekraanil.
+Tõlgib ainult sinu joonistatud ala.
+Keritav külgpaneel, mis vajab vähe mälu.
+Näitab üleval algteksti ja selle all tõlget.
+Alaredaktori juhtimine
+Vasak hoob
+Parem hoob
+Liiguta
+Muuda suurust
+Puude
+Joonista
+Salvesta
+Telefoni- / arvutiühendus (kiireim)
+Parim jõudlus: telefon või arvuti loeb ja tõlgib teksti.
+Paigalda ja käivita TranslateNX samas võrgus olevas telefonis või arvutis.
+Vali overlay's Arvuti / telefoniga; seade leitakse automaatselt.
+Ühenduse ajal saad overlay seadeid muuta ka telefonis või arvutis.
+Tasuta API-limiidid
+1000 tasuta päringut kuus (soovitatav OCR).
+500 tasuta päringut päevas, kaarti pole vaja.
+DeepL ja Google Translate: 500 000 tasuta märki kuus.
+## 5
+Tagasi
+OK
+Joonista oma ala
+Menüüd, varustus, sildid
+6 MB RAM / vähe mälu
+Ühenda
+Kuidas soovid tõlkida?
+Saad seda alati muuta menüüs Ühendus.
+Arvuti / telefoniga
+Soovitatav
+Ainult Switch (pilv)
+Vajab API-võtit
+Kiire, tasuta, API-võtit pole vaja.
+Töötab otse Switchis (Vision / DeepL).
+Otsi võrgust
+Otsi uuesti
+Switch pole Wi-Fis
+Arvuti- / telefonirakendus töötab
+Ava Bridge arvutis / telefonis
+Võrgust otsimine...
+Leitud
+ühendamiseks vali
+Seadet ei leitud
+sama Wi-Fi?
+Kasuta pilverežiimi
+Testi ühendust
+Seotud seadet pole
+vajuta Leia seade
+Ühendub ise töötava arvuti- või telefonirakendusega.
+Oma kiirklahv
+Salvesta
+Valmis kiirklahvid
+Tühjendatud!
+kirjet
+Subtiitrite käitumine
+Tühjenda vahemälu
+Tõlkimata jäetavad nimed määratakse arvuti- / telefonirakenduses.
+Sisesta võtmed TranslateNX-i rakenduses (hbmenu).
+Täisekraani jaoks peab Overlay Memory olema 10 MB!
+Salvesta ja tõlgi
+Salvesta ala
+Ekraanilt ei leitud teksti
+Tagasi loendisse
+Peida
+Loend
+Üksikasjad
+Mäng
+Pühi vasakule
+Bridge'iga ühendamine
+Tõlkimine...
+Tõlkeviga
+Teksti lugemine...
+Peatatud
+Jätka
+Peata
+Tõlgi uuesti või peida
+Tõlkimiseks vajuta {0}
+Mäluhoiatus
+Overlay Memory on liiga väike!
+Tuvastatud mälu
+Vaba
+Täisekraani jaoks vajalik
+Kuidas parandada
+Vajuta UltraHandis [+] > System > Overlay Memory, määra 10 MB ja taaskäivita.
+Lülitu klassikalisele loendile (vähe RAM-i)
+Jätka klassikalise loendiga (vähe RAM-i)
+Pole ühendatud
+Tõlgi kiirklahviga
+Siht
+Ala
+Vähe mälu
+Täisekraani jaoks määra UltraHandis 10 MB
+või kasuta klassikalist loendit.
+Peatamine...
+Ekraanipilt on tühi
+Päring aegus
+pilt võib olla liiga suur
+Teenus pole saadaval
+Pildilt ei leitud teksti
+API-võti puudub
+Vigane päring
+kontrolli API-võtit
+kontrolli keelt
+kas API on lubatud?
+lähtestub homme
+Tõlge tühistati
+Keelepaari ei toetata
+Tekst on liiga pikk
+Üht rida ei saanud tõlkida
+uus katse
+Kuulimiit on täis
+Mälu ei piisa
+määra Overlay Memory väärtuseks 10 MB
+Bridge
+Bridge pole kättesaadav
+ava arvuti- / telefonirakendus
+Ekraanipilti ei saanud ette valmistada
+Ekraanipilditeenus pole saadaval
+Mäng ei andnud pilti
+## 6
+UUS
+Salvestatud Wi-Fi kaudu!
+API-t aktiivne
+Skanni QR-kood või ava see aadress samas Wi-Fis ja sisesta kood
+Muudatused rakenduvad Switchis kohe.
+Sulge
+Tühi
+Muutmiseks vajuta [A]
+Keelt
+Seade
+Keel
+Kontrolli internetiühendust
+Skanni QR-kood, et näha kõiki linke
+Vaheleht
+Overlay ja see rakendus uuenevad koos; seaded ja võtmed jäävad alles.
+## 7
+Tasuta
+Võrguta
+{0} keelt
+vajab internetti
+töötab internetita
+Loeb ise kõiki kirju
+API-võti
+API-võti (kohaliku serveri puhul tühi)
+Piirkond
+Lõpp-punkt
+Mudel (tühi: automaatne)
+Säilitatavad nimed (Link, Zelda...)
+võtit pole vaja
+päevalimiit
+Otsetõlge
+Tühjenda
+Switchi ootel
+Switch ühendatud
+Kopeeritud
+Tõlked ilmuvad siia, kui TranslateNX on Switchis avatud.
+Switchi seaded
+Muudatused rakenduvad Switchis kohe.
+Overlay pole praegu ühendatud; muudatused rakenduvad ühendumisel.
+Ava Switchis TranslateNX-i overlay, kui see rakendus töötab; selle seaded ilmuvad siia.
+Switchis on vaja TranslateNX 2.5.0 või uuemat.
+Rakenduse keel
+Süsteemi keel
+Käivitamine nurjus
+Vastust pole
+Saldo ei piisa
+Sobivat mudelit ei leitud, kirjuta mudeli nimi
+Sisesta aadress
+Aadressi alguses peab olema http:// või https://
+API-võtit ei saadeta krüptimata http:// kaudu; kasuta https://
+kontrolli piirkonda
+Porti {0} ei saanud avada
+## 8
+Peata allalaadimine
+Jätka allalaadimist
+Allalaadimine peatatud
+Allalaadimine
+Võrguta tõlge selles arvutis ei tööta
+Kuni allalaadimise lõpuni kasutatakse Google'it
+Võrguta tõlke mudeleid laaditakse taustal alla ({0} MB, üks kord). Saad samal ajal tõlkida.
+Võrguta mudel on valmis
+Võrguta mudelit ei saanud alla laadida
+Uus katse tehakse ise.
+Ühenduse ootel
+Lugemine
+Võrk
+Pole paigaldatud
+Kettaruumi ei piisa (vaja on {0} MB)
+Võrguta mudel pole alla laaditud ja internetiühendust pole
+Port {0} on kasutusel. TranslateNX võib juba avatud olla: sulge teine aken ja proovi uuesti.
+Hiljem
+Kontrolli rakenduse avamisel
+Mis on uut
+Rakendus sulgub ja avaneb ise uuesti.
+Paigaldamine
+## 9
+Avaleht
+Käivita
+Peata
+Bridge on sees
+Käivitamiseks puuduta
+Kasuta Switchiga sama Wi-Fit
+Luba töötada taustal
+Luba
+Tõlkeid veel pole
+Bridge käivitatud
+Bridge peatatud
+kasutatakse võrguta OCR-i
+kasutatakse tasuta tõlget
+Võrguta keelepakett on valmis
+Võrguta keelepaketti laaditakse alla
+Võrguta keelepaketti ei saanud alla laadida
+Allalaadimiseks loo internetiühendus
+Hoiab Bridge'i töös, kui ekraan on väljas.
+## 10
+API-võtmed
+Pilve-API
+OCR-API
+Tõlke-API
+Kinosubtiiter
+Oma värvi kast
+Kood
+Muuda telefonis või arvutis Wi-Fi kaudu
+Ava
+Sisesta Switchis kuvatav 6-kohaline kood
+Vale kood
+Salvestatud. Asendamiseks kirjuta, kustutamiseks sisesta -
+Salvesta muudatused
+Seaded salvestatud!
+Bridge pole kohustuslik: ilma selleta tõlgib Switch sinu API-võtmetega.
+Tõlkeallikas
+Uuendused
+Kontrolli
+GitHubi kontrollimine...
+Praegune versioon
+Sul on uusim versioon!
+Uus uuendus saadaval!
+Sinu seaded ja API-võtmed jäävad alles.
+Uuenda kohe
+Tühista
+Väljalaskes pole allalaaditavat faili
+Uuendust ei saanud paigaldada
+## 11
+Hoidke see rakendus ekraanil avatuna: iPhone peatab selle taustal.
+Võrguühenduseta tõlge vajab iOS 18 või uuemat.
+Selle keele jaoks pole võrguühenduseta tõlget; kasutatakse tasuta tõlget.
+Laadi keelepakett alla
+Uus versioon paigaldatakse samamoodi nagu see.
