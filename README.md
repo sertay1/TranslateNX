@@ -1,24 +1,26 @@
-<h1 align="center">TranslateNX V2.5.0</h1>
+<h1 align="center">TranslateNX</h1>
 
 <div align="center">
-  <img src="assets/logo.png" alt="TranslateNX Logo" width="200">
+  <img src="assets/logo.png" alt="TranslateNX Logo" width="160">
 </div>
 
----
-
 <p align="center">
-  <b>(EN)</b> TranslateNX is a standalone real-time translation overlay for the Nintendo Switch. It works on its own with free API keys, or — optionally — with a PC, Mac, Android phone or iPhone on the same Wi-Fi for faster translation without API keys. It seamlessly reads text directly from your games and translates it on-the-fly with custom hotkeys, smart live auto-translate, and 100+ languages, breaking language barriers without needing any game-specific patches or mods.
+  <b>(EN)</b> Real-time in-game translation for Nintendo Switch. Use it with your PC or phone without any API key, or on the Switch alone with free API keys.
 </p>
 
 <p align="center">
-  <b>(TR)</b> TranslateNX, Nintendo Switch için anlık oyun içi çeviri aracıdır. Ücretsiz API anahtarlarıyla tek başına çalışır; istenirse aynı Wi-Fi'daki bir PC, Mac, Android telefon veya iPhone ile, API anahtarı gerekmeden daha hızlı çeviri yapar. Oyunlardaki metinleri doğrudan okuyup özel kısayollar, akıllı canlı çeviri ve 100+ dil desteğiyle anında çevirerek, oyun yamalarına veya modlarına ihtiyaç duymadan dil engellerini ortadan kaldırır.
+  <b>(TR)</b> Nintendo Switch için anlık oyun içi çeviri. PC veya telefonunla API anahtarı olmadan, ya da ücretsiz API anahtarlarıyla yalnızca Switch'te kullan.
 </p>
 
 <div align="center">
   <a href="#en-setup-and-usage-guide"><img src="https://img.shields.io/badge/Language-English-blue?style=for-the-badge" alt="English"></a>
   &nbsp;&nbsp;
   <a href="#tr-kurulum-ve-kullanım-rehberi"><img src="https://img.shields.io/badge/Dil-Türkçe-red?style=for-the-badge" alt="Türkçe"></a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/sertay1/TranslateNX/releases/latest"><img src="https://img.shields.io/badge/Download-İndir-brightgreen?style=for-the-badge" alt="Download / İndir"></a>
 </div>
+
+<br>
 
 <p align="center">
   <img src="assets/TranslateNXBanner.png" alt="Nintendo Switch OLED running TranslateNX on a gaming desk" width="1000">
@@ -28,39 +30,34 @@
 
 ## (EN) Setup and Usage Guide
 
-### ✨ Features & What's New
+### 🚀 Two Ways to Use It
 
-* **Real-Time In-Game Translation:** Trigger instant translation directly inside any game using your hotkey (default `L3 + R3`, or record any 2–3 button combo) without opening the menu or needing game mods.
-* **Smart Live Auto-Translate:** Automatically detects new dialogue while you play, with motion filtering and a persistent local translation cache to save your API quota.
-* **3 Display Modes:** **Full Screen** (in-place boxes over game text), **Selected Area** (custom subtitle/dialogue region), and **Classic List** (touch-scrollable side panel that also works on 6 MB RAM).
-* **Original + Translation:** Turn on **Appearance > Original Text** to see the original on top and its translation below it, handy for learning a language.
-* **102 Languages & Universal Font:** Auto-detects the game's source language and translates into 102 target languages with bundled `unifont.bin` fallback (57,086 BMP glyphs) plus Arabic/Persian/Urdu/Hebrew RTL shaping — no missing-glyph boxes.
-* **Interface in 41 Languages:** The overlay, the `TranslateNX.nro` app, the Wi-Fi panel and the PC / Mac / Android / iPhone apps are available in English, Türkçe, Azərbaycanca, Bahasa Indonesia, Bahasa Melayu, Català, Čeština, Dansk, Deutsch, Eesti, Español, Filipino, Français, Hrvatski, Italiano, Latviešu, Lietuvių, Magyar, Nederlands, Norsk, Polski, Português, Română, Slovenčina, Slovenščina, Suomi, Svenska, Tiếng Việt, Ελληνικά, Български, Русский, Српски, Українська, العربية, فارسی, हिन्दी, ไทย, 日本語, 한국어, 简体中文 and 繁體中文. It starts in English; choose your language under UI Language.
-* **Multiple Service Options:** Supports Google Cloud Vision, OCR.space, DeepL, Google Cloud Translate, and MyMemory, with live Active/Inactive key testing, per-key quota tracking, and instant `config.ini` reload without rebooting UltraHand.
-* **Companion App (`TranslateNX.nro`) & Wi-Fi QR Panel:** Full Switch touchscreen support (tap & finger-drag scrolling), all 102 language flags, custom hotkey recorder, live overlay appearance preview, code-protected local Wi-Fi QR dashboard for editing keys from phone/PC, and a built-in GitHub auto-updater in both the overlay and NRO app.
+| | 💻 With PC / Phone (Recommended) | 🎮 Switch Only |
+| :--- | :--- | :--- |
+| **API key** | Not needed | Needed (free ones are enough) |
+| **Speed** | Fastest | Good |
+| **You need** | Windows PC, Mac, Android or iPhone on the same Wi-Fi | Just the Switch with internet |
+| **Works offline** | Yes (Offline mode) | No |
+| **Setup** | [Step 3A](#-step-3a-connect-your-pc-or-phone) | [Step 3B](#-step-3b-switch-only-api-keys) |
 
-<div align="center">
-  <img src="assets/TranslateNX4EN.png" alt="TranslateNX Screenshot" width="1000">
-</div>
+Steps 1 and 2 are the same for both. You can switch between the two at any time.
 
-### ⚠️ Step 1: Critical Prep & Requirements (Required)
-
-Make sure your Switch meets these minimum versions and memory setting before installing to prevent crashes:
+### ⚠️ Step 1: Requirements
 
 * **Firmware:** `23.x` and above
 * **Atmosphère:** `1.12.1+`
 * **[Ultrahand-Overlay](https://github.com/ppkantorski/Ultrahand-Overlay):** `2.5.4+`
 * **[nx-ovlloader](https://github.com/WerWolv/nx-ovlloader):** `v2.0.3+`
-* **Memory Setting (Required):** `Ultrahand > + > System > Overlay Memory = 10 MB` *(6 MB also works in Classic List mode)*
+* **Overlay Memory:** open the Ultrahand menu, press `+`, go to **System**, set **Overlay Memory** to **10 MB** and reboot. *(6 MB only runs the Classic List mode.)*
 
-1. Open the Ultrahand menu.
-2. Press `+` to open settings, then go to **System**.
-3. Set **Overlay Memory** to **10 MB** and reboot your console.
+> [!IMPORTANT]
+> Do not skip the memory setting. It prevents crashes.
 
-### 💾 Step 2: Installation
+### 💾 Step 2: Install on the Switch
 
-**Method 1: Homebrew App Store (Automatic Installation)**
-You can download and install **TranslateNX** directly on your Switch via the [HB App Store](https://apps.fortheusers.org/switch/TranslateNX).
+**Manual:** download `TranslateNX_2.5.0.zip` from the [latest release](https://github.com/sertay1/TranslateNX/releases/latest) and extract it to the root of your SD card. Your existing settings are kept.
+
+**Or from the Homebrew App Store:**
 
 <div align="center">
   <a href="https://apps.fortheusers.org/switch/TranslateNX">
@@ -69,137 +66,181 @@ You can download and install **TranslateNX** directly on your Switch via the [HB
   <br>
   <a href="https://apps.fortheusers.org/switch/TranslateNX">HB Store Download Link</a>
 </div>
-<br>
 
-**Method 2: Manual Installation**
-You can install the application by downloading it on your computer and transferring it to your SD card:
+### 💻 Step 3A: Connect Your PC or Phone
 
-* Download `TranslateNX_2.5.0.zip` from the [latest release](https://github.com/sertay1/TranslateNX/releases), extract it, and drag all contents directly to the root of your SD card (the files are already placed in their correct paths):
-  * `switch/.overlays/translatenx.ovl`
-  * `switch/TranslateNX/TranslateNX.nro`
-  * `config/translate/unifont.bin`
+1. Download the app for your device from the [latest release](https://github.com/sertay1/TranslateNX/releases/latest) and open it:
 
-*(Your existing `config/translate/config.ini` is preserved during updates and automatically created on first launch if missing.)*
+   | Device | File | How to open |
+   | :--- | :--- | :--- |
+   | **Windows** | `TranslateNX_PC.exe` | Double-click it. Nothing to install. |
+   | **Android** 8.0+ | `TranslateNX_Android.apk` | Install it, open it and tap **Start**. |
+   | **Mac** (Apple silicon, macOS 14+) | `TranslateNX_Mac.dmg` | Drag it to **Applications**. See the note below. |
+   | **iPhone / iPad** (iOS 17.4+) | `TranslateNX_iPhone.ipa` | Install it from a computer. See the note below. |
 
-### 🔑 Step 3: Getting API Keys
+2. Connect the device to the **same Wi-Fi** as your Switch.
+3. In the TranslateNX overlay choose **With PC / Phone**. The device is found automatically.
 
-TranslateNX needs services to read (OCR) and translate text. For the best performance, we highly recommend using **Google Cloud Vision** for OCR and **DeepL** for Translation.
+That's it, you can start translating.
 
-#### 🔍 OCR API Options
+<details>
+<summary><b>Notes for Windows, Mac and iPhone</b></summary>
 
-**1. Google Cloud Vision (1,000 Free Uses/Month) — ⭐ RECOMMENDED**
+* **Windows:** if the firewall asks, allow it for **private networks**.
+* **Mac:** macOS blocks the first start because the app is not signed by Apple. Allow it once under **System Settings > Privacy & Security > Open Anyway**.
+* **iPhone / iPad:**
+  1. Install the file from a computer with [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io).
+  2. Turn on **Settings > Privacy & Security > Developer Mode**.
+  3. Trust your account under **Settings > General > VPN & Device Management**.
+  4. Open the app and allow local network access.
+  5. Keep the app open on the screen while you play. iOS stops it in the background.
 
-* Go to [Google Cloud Vision](https://cloud.google.com/vision) and click **"Try Vision AI Free"** to complete registration.
-* On the Cloud Vision API page, click the **"Enable"** button.
-* Go to the **Credentials** tab on the left menu and select **Create Credentials > API Key** from the top.
-* Name your key. Under *API restrictions*, choose **Cloud Vision API**, click OK, and then **Create**. Your API key will appear in seconds.
+  With a free Apple account the app has to be refreshed every 7 days.
 
-**2. OCR.space (500 Free Uses/Day — No Card Needed) — Alternative**
+</details>
 
-* Register at [OCR.space Free Key](https://ocr.space/OCRAPI).
-* Click the confirmation link sent to your email. You will receive a second email with your API key seconds after confirming.
+<details>
+<summary><b>Translation options: Free, Offline, API</b></summary>
 
-#### 🌍 Translation API Options
+* **Free:** Google, needs internet.
+* **Offline:** no internet needed. On PC the models download once on first start (about 820 MB). On iPhone it needs iOS 18 or later.
+* **API:** your own key for DeepL, Google Cloud, Microsoft Azure, MyMemory, Gemini, OpenAI, Claude, Groq, DeepSeek, Mistral, OpenRouter or an OpenAI-compatible server (Ollama, LM Studio). For reading text: Google Vision, OCR.space or Azure Vision. Leave the model empty to pick a fast one automatically.
 
-**1. DeepL (500,000 Free Characters/Month) — ⭐ RECOMMENDED**
+Names that should stay as they are (`Link, Zelda`) go into the **names not to translate** field.
 
-* Sign up at [DeepL](https://www.deepl.com), click your profile icon at the top right, then **Account**.
-* Go to **API Plans** and subscribe to the **DeepL API Free** plan.
-* Go to the **API Keys & Limits** tab and click **Create Key**.
-* Name your key and click **Create Key**.
+</details>
 
-**2. Google Cloud Translate (500,000 Free Characters/Month) — Alternative**
-*(Note: Google Cloud may ask for card details during signup, but it is free as long as you stay within the monthly quota.)*
+<details>
+<summary><b>Changing Switch settings from the app, updates, security</b></summary>
 
-* Go to [Google Cloud Translate](https://cloud.google.com/translate) and register.
-* Enable the **Cloud Translation API**.
-* Go to **Credentials > Create Credentials > API Key**, restrict it to **Cloud Translation API**, and click **Create**.
+* **Switch settings:** change the target language, screen area, hotkey, box style, colors, font size and more from the app. Changes reach the Switch within a few seconds.
+* **Sending API keys:** open **Translate Source > API Keys** in the overlay and type the code shown there into the app.
+* **Updates:** the app tells you when a new version is out and installs it only if you choose **Update Now**. On iPhone it opens the download page. You can turn the check off under **Settings > Updates**.
+* **Security:** the app has no password and only accepts devices on your local network. Do not run it on public Wi-Fi.
 
-**3. MyMemory (5,000 Free Characters/Day) — Built-in Fallback**
-Built right into TranslateNX with no API key required. Simply select it in Settings whenever you need a quick fallback.
+</details>
 
-### 📝 Step 4: Entering API Keys
+### 🔑 Step 3B: Switch Only (API Keys)
 
-You can enter your API keys using either of these methods:
+*Skip this step if you use a PC or phone.*
 
-* **Method 1 (Via Switch / Wi-Fi QR — Easiest):** Open **TranslateNX** from Hbmenu, select **Wi-Fi / QR Dashboard**, and scan the QR code from your phone or PC on the same Wi-Fi to paste your keys effortlessly — or enter them directly on Switch using the touchscreen / on-screen keyboard. You can also press `X` to live-test your keys and check remaining quotas right away.
-* **Method 2 (From the overlay, without leaving the game):** Open **Translate Source > API Keys** in the overlay and scan the QR code shown there. The page works only while that screen is open. If you use the PC / phone app, you can also send the keys from its **Switch settings** page with the 6-digit code on that screen.
-* **Method 3 (Via PC):** Connect your Switch to your PC, edit `SD:/config/translate/config.ini`, paste your API keys next to the respective fields, and save. The overlay detects changes live without rebooting UltraHand.
+You need one service to **read** the text and one to **translate** it. Click a service to see how to get its key:
 
-### 🎮 Step 5: How to Use
+**Reading text (OCR)**
 
-1. **Open UltraHand:** While in-game, swipe from the left edge of the screen to the right, or press **L + R + D-Pad Down + Right Stick** (or your UltraHand combo).
-2. **Launch TranslateNX:** Select **TranslateNX** from the list. *(Tip: Press `Y` while hovering over it to add it to your UltraHand favorites/shortcut.)*
-3. **Configure Settings:** Go to **Settings** (either in the overlay or in `TranslateNX.nro`) to select your OCR & Translation APIs, **Target Language** *(source language is detected automatically)*, **Display Mode**, **Appearance**, and **In-Game Hotkey**.
-4. **Start Translating:** Choose **Translate** (triggers whenever you press your in-game hotkey) or **Live Translate** (automatically detects and translates new dialogue). Press your hotkey again anytime to hide or re-translate.
-5. **Stay Updated:** Open the **Update** section in either the overlay or `TranslateNX.nro` to download and install new releases directly from GitHub while keeping your `config.ini` safe.
+<details>
+<summary><b>Google Cloud Vision</b>: 1,000 free uses per month ⭐ Recommended</summary>
 
-### 🖥️ Optional: PC / Phone Bridge
+1. Go to [Google Cloud Vision](https://cloud.google.com/vision), click **"Try Vision AI Free"** and sign up.
+2. On the Cloud Vision API page click **"Enable"**.
+3. Go to **Credentials > Create Credentials > API Key**.
+4. Under *API restrictions* choose **Cloud Vision API**, click OK, then **Create**.
 
-The bridge moves OCR and translation to a PC, Mac, Android phone or iPhone on the same Wi-Fi. No API key is needed.
+</details>
 
-1. **PC:** download `TranslateNX_PC.exe` and double-click it; there is nothing to extract or install (the first start takes a few seconds longer). **Mac** (Apple silicon, macOS 14 or later): open `TranslateNX_Mac.dmg` and drag TranslateNX to **Applications**. macOS blocks the first start because the app is not signed by Apple: allow it once under **System Settings > Privacy & Security > Open Anyway**. **Android:** install `TranslateNX_Android.apk`, open it and tap **Start**. **iPhone / iPad** (iOS 17.4 or later): install `TranslateNX_iPhone.ipa` from a computer with [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io), turn on **Settings > Privacy & Security > Developer Mode**, trust your account under **Settings > General > VPN & Device Management**, open the app and allow local network access. Keep the app open on the screen while you play: iOS stops it in the background. With a free Apple account the app has to be refreshed every 7 days. On Windows, allow it through the firewall for **private networks**.
-2. In the TranslateNX overlay choose **With PC / Phone**. The bridge is found automatically.
-3. Choose **Free** (Google, needs internet), **Offline** (no internet; on PC the models download by themselves on first start, about 820 MB, once; on iPhone it needs iOS 18 or later and uses Apple's language packs) or **API** (your own key) for translation.
-4. Names that should stay as they are (`Link, Zelda`) go into the **names not to translate** field.
-5. While connected you can change the overlay settings (target language, screen area, hotkey, subtitle speed, box style, colors, font size, interface language) from the app under **Switch settings**. Changes reach the Switch within a few seconds. API keys can be sent too: open **Translate Source > API Keys** in the overlay and type the code shown there into the app. Saved keys are never shown in the app.
-6. **Updates:** when a new release is published on GitHub, the app tells you as it opens and installs it only if you choose **Update Now**. On PC the app closes and opens again by itself; on Android the phone asks you to confirm the installation; on iPhone the release page opens and you install the new version the same way as before. You can check by hand or turn the check off under **Settings > Updates**.
+<details>
+<summary><b>OCR.space</b>: 500 free uses per day, no card needed</summary>
 
-**This is the fastest way to use TranslateNX:** the PC or phone does the heavy work. It is optional; without a bridge the Switch translates directly with your own API keys.
+1. Register at [OCR.space](https://ocr.space/OCRAPI).
+2. Click the confirmation link in the email. Your key arrives in a second email.
 
-Under **API** in the bridge you can also use DeepL, Google Cloud, Microsoft Azure, MyMemory, Gemini, OpenAI, Claude, Groq, DeepSeek, Mistral, OpenRouter, or your own OpenAI-compatible server (Ollama, LM Studio). For OCR: Google Vision, OCR.space or Azure Vision. Leave the model empty to pick a fast one automatically.
+</details>
 
-*The bridge has no password and only accepts devices on your local network. Do not run it on public Wi-Fi.*
+**Translation**
+
+<details>
+<summary><b>DeepL</b>: 500,000 free characters per month ⭐ Recommended</summary>
+
+1. Sign up at [DeepL](https://www.deepl.com), click your profile icon, then **Account**.
+2. Go to **API Plans** and choose the **DeepL API Free** plan.
+3. Go to **API Keys & Limits** and click **Create Key**.
+
+</details>
+
+<details>
+<summary><b>Google Cloud Translate</b>: 500,000 free characters per month</summary>
+
+1. Go to [Google Cloud Translate](https://cloud.google.com/translate) and sign up. Google may ask for card details; it is free as long as you stay within the monthly quota.
+2. Enable the **Cloud Translation API**.
+3. Go to **Credentials > Create Credentials > API Key**, restrict it to **Cloud Translation API** and click **Create**.
+
+</details>
+
+<details>
+<summary><b>MyMemory</b>: 5,000 free characters per day, no key needed</summary>
+
+Built in. Just select it in Settings.
+
+</details>
+
+**Entering your keys** (pick one):
+
+* **With a QR code (easiest):** open **Translate Source > API Keys** in the overlay, or **Edit from a phone or PC over Wi-Fi** in the TranslateNX app in Hbmenu. Scan the code with a phone on the same Wi-Fi and paste your keys.
+* **On the Switch:** type them in the TranslateNX app in Hbmenu. Press `X` to test your keys and see the remaining quota.
+* **On the SD card:** edit `SD:/config/translate/config.ini`.
+
+### 🎮 Step 4: Start Translating
+
+1. In the game, open Ultrahand: swipe from the left edge of the screen, or press **L + R + D-Pad Down + Right Stick** (or your own combo).
+2. Select **TranslateNX**, then choose your **Target Language** in **Settings**. The game's language is detected automatically.
+3. Choose how to translate:
+   * **Translate:** translates when you press the hotkey (`L3 + R3` by default). Press it again to hide.
+   * **Live Translate:** translates new dialogue by itself as you play.
+
+**To update:** open the **Update** section in the overlay or in the TranslateNX app.
+
+<div align="center">
+  <img src="assets/TranslateNX4EN.png" alt="TranslateNX Screenshot" width="1000">
+</div>
+
+### ✨ Features
+
+* **3 display modes:** Full Screen (boxes over the game text), Selected Area, and Classic List (side panel)
+* **Original Text mode:** the original on top and its translation below it, great for learning a language
+* **102 target languages** with proper letters for Arabic, Persian, Hindi, Thai and more
+* **Interface in 41 languages.** It starts in English; change it under **UI Language**.
+* **Your own look:** box style, colors, opacity, font size and hotkey
+* **Saves your quota:** repeated text is not translated again
+* **No game patches or mods needed**
 
 ### 🛠️ Troubleshooting
 
-* **"Certificate check failed":** the console clock is probably wrong. Fix the date in System Settings. As a last resort add `tls_verify=off` to `config.ini`; this lets others on the network intercept your API keys, and updates always stay verified.
-* **Logs:** `SD:/config/translate/` contains the log files.
-
----
-
-## 🔗 Contact and Support
-
-* **All Links & Support:** [linktr.ee/sertay](https://linktr.ee/sertay)
-* **Instagram:** `@cilsertay` · **YouTube:** `@SertAy` · **TikTok:** `@cilsertay` · **Discord:** `sertay`
+* **"Certificate check failed":** check that the date and time of your Switch are correct in System Settings.
+* **The app is not found:** both devices must be on the same Wi-Fi, and the app must be open. On Windows, allow it through the firewall for private networks.
+* **Something else:** the log files are in `SD:/config/translate/`. You can report the problem under [Issues](https://github.com/sertay1/TranslateNX/issues).
 
 ---
 
 ## (TR) Kurulum ve Kullanım Rehberi
 
-### ✨ Özellikler ve Yenilikler
+### 🚀 İki Kullanım Yolu
 
-* **Oyun İçi Anlık Çeviri:** Menü açmadan doğrudan oyundayken kısayolunuzla (varsayılan `L3 + R3`, veya kendi kaydedeceğiniz 2–3 tuşlu özel kombinasyon) ekrandaki metni oyun modu gerekmeden anında çevirin.
-* **Akıllı Canlı Çeviri:** Oyun oynarken yeni diyalogları otomatik algılar; hareket filtresi ve kalıcı yerel çeviri önbelleği sayesinde API kotanızı korur.
-* **3 Görüntüleme Modu:** **Tam Ekran** (oyun metinlerinin üstüne yerinde kutular), **Seçili Alan** (özel altyazı/diyalog bölgesi) ve **Klasik Liste** (6 MB RAM'de de çalışan dokunmatik kaydırılabilir yan panel).
-* **Orijinal + Çeviri:** **Görünüm > Orijinal Metin** açıkken orijinal yazı üstte, çevirisi altında görünür; dil öğrenenler için.
-* **102 Dil ve Evrensel Font:** Oyunun kaynak dilini otomatik algılar ve 102 hedef dile çevirir; dahili `unifont.bin` (57.086 BMP glifi) + Arapça/Farsça/Urduca/İbranice RTL desteği sayesinde tüm alfabeler kare/çarpı olmadan okunur.
-* **41 Dilde Arayüz:** Overlay, `TranslateNX.nro`, Wi-Fi paneli; PC, Mac, Android ve iPhone uygulamaları 41 dilde kullanılabilir (Türkçe, İngilizce, Almanca, Arapça, Azerice, Bulgarca, Çekçe, Çince (Basitleştirilmiş ve Geleneksel), Danca, Endonezce, Estonca, Farsça, Felemenkçe, Filipince, Fince, Fransızca, Hintçe, Hırvatça, İspanyolca, İsveççe, İtalyanca, Japonca, Katalanca, Korece, Lehçe, Letonca, Litvanca, Macarca, Malayca, Norveççe, Portekizce, Romence, Rusça, Sırpça, Slovakça, Slovence, Tayca, Ukraynaca, Vietnamca ve Yunanca). İlk kurulumda İngilizce başlar; dilini Arayüz Dili ayarından seçebilirsin.
-* **Çoklu Servis Seçeneği:** Google Cloud Vision, OCR.space, DeepL, Google Cloud Translate ve MyMemory destekler; canlı Aktif/Pasif anahtar testi, anahtar bazlı kalan kota takibi ve UltraHand'i yeniden başlatmadan anlık `config.ini` yenileme içerir.
-* **Gelişmiş Yardımcı Uygulama (`TranslateNX.nro`) ve Wi-Fi QR Paneli:** Tam Switch dokunmatik ekran desteği (dokunma + parmakla akıcı kaydırma), 102 dil bayrağı, özel kısayol kaydedici, canlı görünüm önizlemesi, telefon/PC'den kod korumalı yerel Wi-Fi QR paneli ve hem overlay hem NRO içinde tek tuşla GitHub otomatik güncelleyici.
+| | 💻 PC / Telefon ile (Önerilen) | 🎮 Yalnızca Switch |
+| :--- | :--- | :--- |
+| **API anahtarı** | Gerekmez | Gerekir (ücretsizleri yeterli) |
+| **Hız** | En hızlısı | İyi |
+| **Gerekenler** | Aynı Wi-Fi'da Windows PC, Mac, Android veya iPhone | Yalnızca internete bağlı Switch |
+| **İnternetsiz çalışır mı?** | Evet (Çevrimdışı modu) | Hayır |
+| **Kurulum** | [3A. Aşama](#-3a-aşama-pc-veya-telefonu-bağlama) | [3B. Aşama](#-3b-aşama-yalnızca-switch-api-anahtarları) |
 
-<div align="center">
-  <img src="assets/TranslateNX4TR.png" alt="TranslateNX Ekran Görüntüsü" width="1000">
-</div>
+1. ve 2. aşama ikisinde de aynıdır. İstediğiniz zaman birinden diğerine geçebilirsiniz.
 
-### ⚠️ 1. Aşama: Kritik Ön Hazırlık ve Gerekli Sürümler (Zorunlu)
-
-Cihazın çökmesini (crash) önlemek için kurulumdan önce aşağıdaki minimum sürümlerin ve **UltraHand bellek ayarının** yapılı olması şarttır:
+### ⚠️ 1. Aşama: Gereksinimler
 
 * **Firmware:** `23.x` ve üstü
 * **Atmosphère:** `1.12.1+`
 * **[Ultrahand-Overlay](https://github.com/ppkantorski/Ultrahand-Overlay):** `2.5.4+`
 * **[nx-ovlloader](https://github.com/WerWolv/nx-ovlloader):** `v2.0.3+`
-* **Bellek Ayarı (Zorunlu):** `Ultrahand > + > System > Overlay Memory = 10 MB` *(6 MB'de Klasik Liste modu sorunsuz çalışır)*
+* **Overlay Memory:** Ultrahand menüsünü açın, `+` tuşuna basın, **System** bölümünde **Overlay Memory** değerini **10 MB** yapıp konsolu yeniden başlatın. *(6 MB ile yalnızca Klasik Liste modu çalışır.)*
 
-1. Ultrahand menüsünü açın.
-2. `+` tuşuna basarak ayarlara, ardından **System** bölümüne girin.
-3. **Overlay Memory** değerini **10 MB** yapıp konsolu yeniden başlatın.
+> [!IMPORTANT]
+> Bellek ayarını atlamayın, çökmeleri önler.
 
-### 💾 2. Aşama: Kurulum
+### 💾 2. Aşama: Switch'e Kurulum
 
-**Yöntem 1: Homebrew App Store (Otomatik Kurulum)**
-Uygulamayı doğrudan Switch üzerinden [HB App Store](https://apps.fortheusers.org/switch/TranslateNX) aracılığıyla indirip kurabilirsiniz.
+**Elle:** [Son sürümden](https://github.com/sertay1/TranslateNX/releases/latest) `TranslateNX_2.5.0.zip` dosyasını indirip SD kartınızın ana dizinine çıkartın. Mevcut ayarlarınız korunur.
+
+**Ya da Homebrew App Store'dan:**
 
 <div align="center">
   <a href="https://apps.fortheusers.org/switch/TranslateNX">
@@ -208,98 +249,154 @@ Uygulamayı doğrudan Switch üzerinden [HB App Store](https://apps.fortheusers.
   <br>
   <a href="https://apps.fortheusers.org/switch/TranslateNX">HB Store İndirme Linki</a>
 </div>
-<br>
 
-**Yöntem 2: Manuel Kurulum**
-Uygulamayı bilgisayarınıza indirip SD kartınıza atarak kurabilirsiniz:
+### 💻 3A. Aşama: PC veya Telefonu Bağlama
 
-* [En güncel sürümden](https://github.com/sertay1/TranslateNX/releases) `TranslateNX_2.5.0.zip` dosyasını indirip çıkartın ve tüm içeriği doğrudan SD kartınızın ana dizinine sürükleyip bırakın (dosyalar kendi yollarına hazır yerleştirilmiştir):
-  * `switch/.overlays/translatenx.ovl`
-  * `switch/TranslateNX/TranslateNX.nro`
-  * `config/translate/unifont.bin`
+1. Cihazınızın uygulamasını [son sürümden](https://github.com/sertay1/TranslateNX/releases/latest) indirip açın:
 
-*(Mevcut `config/translate/config.ini` dosyanız güncellemelerde korunur; ilk kurulumda otomatik oluşturulur.)*
+   | Cihaz | Dosya | Nasıl açılır |
+   | :--- | :--- | :--- |
+   | **Windows** | `TranslateNX_PC.exe` | Çift tıklayın. Kurulum yok. |
+   | **Android** 8.0+ | `TranslateNX_Android.apk` | Kurup açın, **Başlat**'a dokunun. |
+   | **Mac** (Apple işlemcili, macOS 14+) | `TranslateNX_Mac.dmg` | **Uygulamalar**'a sürükleyin. Aşağıdaki nota bakın. |
+   | **iPhone / iPad** (iOS 17.4+) | `TranslateNX_iPhone.ipa` | Bilgisayardan kurulur. Aşağıdaki nota bakın. |
 
-### 🔑 3. Aşama: Gerekli API'lerin Alınması
+2. Cihazı Switch ile **aynı Wi-Fi**'a bağlayın.
+3. TranslateNX overlay'inde **PC / Telefon ile** seçeneğine girin. Cihaz otomatik bulunur.
 
-TranslateNX'in en iyi performansla çalışması için iki farklı sisteme ihtiyacı vardır. En iyi, en hızlı ve ücretsiz deneyim için OCR olarak **Google Cloud Vision**, çeviri için ise **DeepL** kullanmanızı tavsiye ederiz.
+Hepsi bu, çeviriye başlayabilirsiniz.
 
-#### 🔍 OCR API Seçenekleri
+<details>
+<summary><b>Windows, Mac ve iPhone için notlar</b></summary>
 
-**1. Google Cloud Vision (Aylık 1.000 Ücretsiz Kullanım) — ⭐ ÖNERİLEN**
+* **Windows:** Güvenlik duvarı sorarsa **özel ağlar** için izin verin.
+* **Mac:** Uygulama Apple tarafından imzalanmadığı için macOS ilk açılışı engeller. Bir kez **Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç** ile izin verin.
+* **iPhone / iPad:**
+  1. Dosyayı bilgisayardan [Sideloadly](https://sideloadly.io) veya [AltStore](https://altstore.io) ile kurun.
+  2. **Ayarlar > Gizlilik ve Güvenlik > Geliştirici Modu**'nu açın.
+  3. **Ayarlar > Genel > VPN ve Aygıt Yönetimi** bölümünden hesabınıza güvenin.
+  4. Uygulamayı açıp yerel ağ iznini verin.
+  5. Oynarken uygulama ekranda açık kalsın. iOS arka plandaki uygulamayı durdurur.
 
-* [Google Cloud Vision](https://cloud.google.com/vision) adresine gidin ve **"Try Vision AI Free"** butonuna tıklayıp kayıt işlemlerini tamamlayın.
-* Açılan Cloud Vision API sayfasında **"Enable"** (Etkinleştir) butonuna basın.
-* Sol menüden **Credentials** (Kimlik Bilgileri) sekmesine girin ve üstten **Create Credentials > API Key** yolunu izleyin.
-* API anahtarınıza bir isim verin. *API restrictions* kısmından **Cloud Vision API**'yi seçip OK'a, ardından **Create**'e basın. Anahtarınız saniyeler içinde oluşacaktır.
+  Ücretsiz Apple hesabıyla uygulamanın 7 günde bir yenilenmesi gerekir.
 
-**2. OCR.space (Günlük 500 Ücretsiz Kullanım — Kart Gerektirmez) — Alternatif**
+</details>
 
-* [OCR.space Free Key](https://ocr.space/OCRAPI) adresinden kayıt olun.
-* E-posta adresinize gelen onay bağlantısına tıklayın. Onayladıktan saniyeler sonra API anahtarınızın bulunduğu ikinci bir e-posta alacaksınız.
+<details>
+<summary><b>Çeviri seçenekleri: Ücretsiz, Çevrimdışı, API</b></summary>
 
-#### 🌍 Çeviri API Seçenekleri
+* **Ücretsiz:** Google, internet gerekir.
+* **Çevrimdışı:** İnternet gerekmez. PC'de modeller ilk açılışta bir kez iner (yaklaşık 820 MB). iPhone'da iOS 18 veya üstü gerekir.
+* **API:** DeepL, Google Cloud, Microsoft Azure, MyMemory, Gemini, OpenAI, Claude, Groq, DeepSeek, Mistral, OpenRouter veya OpenAI uyumlu bir sunucu (Ollama, LM Studio) için kendi anahtarınız. Yazı okumak için: Google Vision, OCR.space veya Azure Vision. Modeli boş bırakırsanız hızlı bir model otomatik seçilir.
 
-**1. DeepL (Aylık 500.000 Ücretsiz Karakter) — ⭐ ÖNERİLEN**
+Olduğu gibi kalmasını istediğiniz isimleri (`Link, Zelda`) **Çevrilmeyecek isimler** alanına yazın.
 
-* [DeepL](https://www.deepl.com) sitesine gidip kayıt olun. Sağ üstteki profil simgenize, ardından **Account / Hesap** butonuna tıklayın.
-* **API Plans** menüsüne girin ve ücretsiz **DeepL API Free** planına abone olun.
-* **API Keys & Limits** sekmesine tıklayın ve **Create Key** butonuna basın.
-* Anahtarınıza bir isim verin ve **Create Key**'e tıklayın.
+</details>
 
-**2. Google Cloud Translate (Aylık 500.000 Ücretsiz Karakter) — Alternatif**
-*(Not: Kayıt sırasında kart bilgisi isteyebilir ancak aylık kotayı aşmadığınız sürece tamamen ücretsizdir.)*
+<details>
+<summary><b>Switch ayarlarını uygulamadan değiştirme, güncellemeler, güvenlik</b></summary>
 
-* [Google Cloud Translate](https://cloud.google.com/translate) adresine gidin ve kayıt işlemlerini tamamlayın.
-* **Cloud Translation API** sayfasında **"Enable"** butonuna basın.
-* **Credentials > Create Credentials > API Key** yolunu izleyip **Cloud Translation API** kısıtlamasını seçin ve **Create** butonuna basın.
+* **Switch ayarları:** Hedef dili, ekran alanını, kısayolu, kutu stilini, renkleri, yazı boyutunu ve daha fazlasını uygulamadan değiştirebilirsiniz. Değişiklik birkaç saniyede Switch'e ulaşır.
+* **API anahtarı gönderme:** Overlay'de **Çeviri Kaynağı > API Anahtarları**'nı açıp oradaki kodu uygulamaya yazın.
+* **Güncellemeler:** Uygulama yeni sürümü haber verir, yalnızca **Şimdi Güncelle** derseniz kurar. iPhone'da indirme sayfasını açar. Denetimi **Ayarlar > Güncellemeler** bölümünden kapatabilirsiniz.
+* **Güvenlik:** Uygulamanın şifresi yoktur ve yalnızca yerel ağdaki cihazları kabul eder. Herkese açık Wi-Fi'da çalıştırmayın.
 
-**3. MyMemory (Günlük 5.000 Ücretsiz Karakter) — Dahili Kurtarıcı**
-TranslateNX içinde hazır kurulu gelir, API anahtarı almanıza gerek yoktur. Ayarlardan doğrudan seçip pratik yedek olarak kullanabilirsiniz.
+</details>
 
-### 📝 4. Aşama: API Anahtarları Nereye Girilecek?
+### 🔑 3B. Aşama: Yalnızca Switch (API Anahtarları)
 
-Aldığınız API anahtarlarını uygulamaya tanıtmak için iki yöntemden birini kullanabilirsiniz:
+*PC veya telefon kullanıyorsanız bu aşamayı atlayın.*
 
-* **Yöntem 1 (Switch / Wi-Fi QR ile — En Pratik):** Hbmenu üzerinden **TranslateNX** uygulamasını açın, **Telefon / PC'den Wi-Fi ile Düzenle (QR)** panelinden QR kodu okutup aynı Wi-Fi'daki telefon veya bilgisayarınızdan anahtarları kolayca yapıştırın (isterseniz Switch dokunmatik/ekran klavyesiyle de yazabilirsiniz). Aynı ekranda `X` tuşuyla anahtarların çalışıp çalışmadığını ve kalan kotaları anında test edebilirsiniz.
-* **Yöntem 2 (Overlay'den, oyundan çıkmadan):** Overlay'de **Çeviri Kaynağı > API Anahtarları**'nı açıp oradaki QR kodu okutun. Sayfa yalnızca o ekran açıkken çalışır. PC / telefon uygulamasını kullanıyorsanız anahtarları, o ekrandaki 6 haneli kodla uygulamanın **Switch ayarları** sayfasından da gönderebilirsiniz.
-* **Yöntem 3 (Bilgisayar Üzerinden):** Switch'inizi bilgisayarınıza bağlayın, `SD:/config/translate/config.ini` dosyasını açıp API anahtarlarını ilgili satırlara yapıştırın ve kaydedin. Overlay yeni anahtarları UltraHand'i yeniden başlatmadan otomatik algılar.
+Yazıyı **okumak** için bir, **çevirmek** için bir servis gerekir. Anahtarın nasıl alınacağını görmek için servise tıklayın:
 
-### 🎮 5. Aşama: Uygulamanın Kullanımı
+**Yazı okuma (OCR)**
 
-1. **UltraHand'i Açın:** Oyundayken parmağınızı ekranın sol kenarından sağa doğru kaydırarak veya **L + R + D-Pad Aşağı + Sağ Analog (R-Stick)** kombinasyonuna basarak UltraHand arayüzünü çağırın.
-2. **TranslateNX'i Başlatın:** Listeden **TranslateNX**'i seçip açın. *(İpucu: Üzerindeyken `Y` tuşuna basarak favori kısayol atayabilirsiniz.)*
-3. **Ayarları Yapılandırın:** **Ayarlar** bölümünden (overlay içinden veya `TranslateNX.nro` üzerinden) OCR/Çeviri API'lerini, **Hedef Dili** *(kaynak dil otomatik algılanır)*, **Çeviri Modunu**, **Görünümü** ve **Oyun İçi Kısayolu** seçin.
-4. **Çeviriye Başlayın:** **Çevir** (kısayolunuza bastığınızda anında çevirir) veya **Canlı Çeviri** (yeni diyalogları otomatik algılayıp çevirir) seçeneğiyle başlayın. Kısayola tekrar basarak çeviriyi gizleyebilir veya yenileyebilirsiniz.
-5. **Güncel Kalın:** Hem overlay hem de `TranslateNX.nro` içindeki **Güncelleme** sekmesinden `config.ini` dosyanız korunarak yeni sürümleri doğrudan GitHub üzerinden kurabilirsiniz.
+<details>
+<summary><b>Google Cloud Vision</b>: ayda 1.000 ücretsiz kullanım ⭐ Önerilen</summary>
 
-### 🖥️ İsteğe Bağlı: PC / Telefon Köprüsü
+1. [Google Cloud Vision](https://cloud.google.com/vision) adresinde **"Try Vision AI Free"** butonuna tıklayıp kayıt olun.
+2. Cloud Vision API sayfasında **"Enable"** (Etkinleştir) butonuna basın.
+3. **Credentials > Create Credentials > API Key** yolunu izleyin.
+4. *API restrictions* kısmından **Cloud Vision API**'yi seçip OK'a, ardından **Create**'e basın.
 
-Köprü, yazı okuma ve çeviriyi aynı Wi-Fi'daki PC'ye, Mac'e, Android telefona veya iPhone'a yaptırır. API anahtarı gerekmez.
+</details>
 
-1. **PC:** `TranslateNX_PC.exe` dosyasını indirip çift tıklayın; çıkartma veya kurulum yok (ilk açılış birkaç saniye uzun sürer). **Mac** (Apple işlemcili, macOS 14 veya üstü): `TranslateNX_Mac.dmg` dosyasını açıp TranslateNX'i **Uygulamalar**'a sürükleyin. Uygulama Apple tarafından imzalanmadığı için macOS ilk açılışı engeller: bir kez **Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç** ile izin verin. **Android:** `TranslateNX_Android.apk` dosyasını kurup açın ve **Başlat**'a dokunun. **iPhone / iPad** (iOS 17.4 veya üstü): `TranslateNX_iPhone.ipa` dosyasını bilgisayardan [Sideloadly](https://sideloadly.io) veya [AltStore](https://altstore.io) ile kurun, **Ayarlar > Gizlilik ve Güvenlik > Geliştirici Modu**'nu açın, **Ayarlar > Genel > VPN ve Aygıt Yönetimi** bölümünden hesabınıza güvenin, uygulamayı açıp yerel ağ iznini verin. Oynarken uygulama ekranda açık kalsın: iOS arka plandaki uygulamayı durdurur. Ücretsiz Apple hesabıyla uygulamanın 7 günde bir yenilenmesi gerekir. Windows sorarsa güvenlik duvarında **özel ağlar** için izin verin.
-2. TranslateNX overlay'inde **PC / Telefon ile** seçeneğine girin. Köprü otomatik bulunur.
-3. Çeviri için **Ücretsiz** (Google, internet gerekir), **Çevrimdışı** (internetsiz; PC'de modeller ilk açılışta kendiliğinden iner, yaklaşık 820 MB, bir kez; iPhone'da iOS 18 veya üstü gerekir ve Apple'ın dil paketleri kullanılır) veya **API** (kendi anahtarınız) seçin.
-4. Olduğu gibi kalmasını istediğiniz isimleri (`Link, Zelda`) **Çevrilmeyecek isimler** alanına yazın.
-5. Bağlıyken overlay ayarlarını (hedef dil, ekran alanı, kısayol, altyazı hızı, kutu stili, renkler, yazı boyutu, arayüz dili) uygulamadaki **Switch ayarları** bölümünden değiştirebilirsiniz. Değişiklik birkaç saniyede Switch'e ulaşır. API anahtarları da gönderilebilir: overlay'de **Çeviri Kaynağı > API Anahtarları**'nı açıp oradaki kodu uygulamaya yazın. Kayıtlı anahtarlar uygulamada hiçbir zaman gösterilmez.
-6. **Güncellemeler:** GitHub'da yeni bir sürüm yayınlanınca uygulama açılışta haber verir ve yalnızca **Şimdi Güncelle** derseniz kurar. PC'de uygulama kapanıp kendiliğinden yeniden açılır; Android'de telefon kurulumu onaylamanızı ister; iPhone'da sürüm sayfası açılır, yeni sürümü ilk kurduğunuz gibi kurarsınız. **Ayarlar > Güncellemeler** bölümünden elle denetleyebilir veya açılıştaki denetimi kapatabilirsiniz.
+<details>
+<summary><b>OCR.space</b>: günde 500 ücretsiz kullanım, kart gerekmez</summary>
 
-**TranslateNX'i kullanmanın en hızlı yolu budur:** ağır işi PC veya telefon yapar. Zorunlu değildir; köprü olmadan Switch, kendi API anahtarlarınızla doğrudan çeviri yapar.
+1. [OCR.space](https://ocr.space/OCRAPI) adresinden kayıt olun.
+2. E-postadaki onay bağlantısına tıklayın. Anahtarınız ikinci bir e-postayla gelir.
 
-Köprüde **API** bölümünden DeepL, Google Cloud, Microsoft Azure, MyMemory, Gemini, OpenAI, Claude, Groq, DeepSeek, Mistral, OpenRouter veya kendi OpenAI uyumlu sunucunuz (Ollama, LM Studio) da kullanılabilir. OCR için: Google Vision, OCR.space veya Azure Vision. Modeli boş bırakırsanız hızlı bir model otomatik seçilir.
+</details>
 
-*Köprünün şifresi yoktur ve yalnızca yerel ağdaki cihazları kabul eder. Herkese açık Wi-Fi'da çalıştırmayın.*
+**Çeviri**
+
+<details>
+<summary><b>DeepL</b>: ayda 500.000 ücretsiz karakter ⭐ Önerilen</summary>
+
+1. [DeepL](https://www.deepl.com) sitesine kayıt olun, profil simgenize, ardından **Account / Hesap**'a tıklayın.
+2. **API Plans** bölümünden **DeepL API Free** planını seçin.
+3. **API Keys & Limits** sekmesinde **Create Key**'e basın.
+
+</details>
+
+<details>
+<summary><b>Google Cloud Translate</b>: ayda 500.000 ücretsiz karakter</summary>
+
+1. [Google Cloud Translate](https://cloud.google.com/translate) adresinden kayıt olun. Google kart bilgisi isteyebilir; aylık kotayı aşmadığınız sürece ücretsizdir.
+2. **Cloud Translation API**'yi etkinleştirin.
+3. **Credentials > Create Credentials > API Key** yolunu izleyin, **Cloud Translation API** kısıtlamasını seçip **Create**'e basın.
+
+</details>
+
+<details>
+<summary><b>MyMemory</b>: günde 5.000 ücretsiz karakter, anahtar gerekmez</summary>
+
+Hazır gelir. Ayarlardan seçmeniz yeterli.
+
+</details>
+
+**Anahtarları girme** (birini seçin):
+
+* **QR kodla (en kolayı):** Overlay'de **Çeviri Kaynağı > API Anahtarları**'nı ya da Hbmenu'deki TranslateNX uygulamasında **Telefon / PC'den Wi-Fi ile Düzenle (QR)** panelini açın. Kodu aynı Wi-Fi'daki telefonla okutup anahtarları yapıştırın.
+* **Switch'te:** Hbmenu'deki TranslateNX uygulamasında elle yazın. `X` tuşuyla anahtarları test edip kalan kotayı görebilirsiniz.
+* **SD kartta:** `SD:/config/translate/config.ini` dosyasını düzenleyin.
+
+### 🎮 4. Aşama: Çeviriye Başlama
+
+1. Oyundayken Ultrahand'i açın: parmağınızı ekranın sol kenarından sağa kaydırın veya **L + R + D-Pad Aşağı + Sağ Analog**'a (ya da kendi kombinasyonunuza) basın.
+2. **TranslateNX**'i seçin, **Ayarlar**'dan **Hedef Dil**'i belirleyin. Oyunun dili otomatik algılanır.
+3. Nasıl çevireceğinizi seçin:
+   * **Çevir:** Kısayola (varsayılan `L3 + R3`) bastığınızda çevirir. Yeniden basınca çeviriyi gizler.
+   * **Canlı Çeviri:** Siz oynarken yeni diyalogları kendiliğinden çevirir.
+
+**Güncellemek için:** Overlay'de veya TranslateNX uygulamasında **Güncelleme** bölümünü açın.
+
+<div align="center">
+  <img src="assets/TranslateNX4TR.png" alt="TranslateNX Ekran Görüntüsü" width="1000">
+</div>
+
+### ✨ Özellikler
+
+* **3 görüntüleme modu:** Tam Ekran (oyun yazısının üstünde kutular), Seçili Alan ve Klasik Liste (yan panel)
+* **Orijinal Metin modu:** orijinal yazı üstte, çevirisi altında; dil öğrenmek için birebir
+* **102 hedef dil;** Arapça, Farsça, Hintçe, Tayca ve daha fazlasında düzgün harfler
+* **41 dilde arayüz.** İngilizce başlar, **Arayüz Dili** ayarından değiştirebilirsiniz.
+* **Kendi görünümünüz:** kutu stili, renkler, opaklık, yazı boyutu ve kısayol
+* **Kotanızı korur:** tekrarlanan yazı yeniden çevrilmez
+* **Oyun yaması veya mod gerekmez**
 
 ### 🛠️ Sorun Giderme
 
-* **"Sertifika doğrulanamadı":** Büyük olasılıkla konsolun saati yanlıştır; Sistem Ayarları'ndan tarihi düzeltin. Son çare olarak `config.ini` dosyasına `tls_verify=off` ekleyebilirsiniz; bu durumda API anahtarlarınız ağdaki başkaları tarafından ele geçirilebilir. Güncellemeler her zaman doğrulanır.
-* **Günlükler:** `SD:/config/translate/` klasöründedir.
+* **"Sertifika doğrulanamadı":** Sistem Ayarları'ndan Switch'in tarih ve saatinin doğru olduğunu kontrol edin.
+* **Uygulama bulunamıyor:** İki cihaz da aynı Wi-Fi'da, uygulama da açık olmalı. Windows'ta güvenlik duvarında özel ağlar için izin verin.
+* **Başka bir sorun:** Günlük dosyaları `SD:/config/translate/` klasöründedir. Sorunu [Issues](https://github.com/sertay1/TranslateNX/issues) bölümünden bildirebilirsiniz.
 
 ---
 
-## 🔗 İletişim ve Destek
+## 🔗 Contact / İletişim
 
-* **Tüm Bağlantılar & Destek:** [linktr.ee/sertay](https://linktr.ee/sertay)
+* **All Links / Tüm Bağlantılar:** [linktr.ee/sertay](https://linktr.ee/sertay)
 * **Instagram:** `@cilsertay` · **YouTube:** `@SertAy` · **TikTok:** `@cilsertay` · **Discord:** `sertay`
 
 ---
